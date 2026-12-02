@@ -3,16 +3,9 @@ const CATS = ["Tous", "Concerts", "Mariages", "Conférences", "Sport", "Soirées
 const MEDIA_BUCKET = "tiketi-media";
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif", "image/heic", "image/heif"]);
-const EV = [
-  { id: 1, t: "Grand Concert Fally Ipupa", c: "Concerts", d: "Sam. 20 déc. 2026 à 19h", l: "Stade des Martyrs", p: 15, g: "linear-gradient(160deg,#0251B0,#D1FF42 60%,#06284d)", image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1200&auto=format&fit=crop&q=80" },
-  { id: 2, t: "Concert Gospel", c: "Concerts", d: "Dim. 21 déc. 2026 à 17h", l: "Palais du Peuple", p: 10, g: "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)", image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?w=1200&auto=format&fit=crop&q=80" },
-  { id: 3, t: "Soirée Afrobeat", c: "Soirées", d: "Ven. 26 déc. 2026 à 20h", l: "Kin Plaza", p: 12, g: "linear-gradient(160deg,#f97316,#be185d 60%,#3b0a2a)", image: "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=1200&auto=format&fit=crop&q=80" },
-  { id: 4, t: "Festival Kinshasa Live Music", c: "Concerts", d: "15 déc. à 18h", l: "Kinshasa", p: 15, g: "linear-gradient(160deg,#0251B0,#2563eb 60%,#0f1747)", image: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1200&auto=format&fit=crop&q=80" },
-  { id: 5, t: "Mariage M. & J. Tshibala", c: "Mariages", d: "20 déc. à 16h", l: "Salle des Fêtes", p: 10, g: "linear-gradient(160deg,#f59e0b,#ec4899 60%,#4a1230)", image: "https://images.unsplash.com/photo-1519741497674-611481863552?w=1200&auto=format&fit=crop&q=80" },
-  { id: 6, t: "Conférence Jeunes Leaders", c: "Conférences", d: "10 janv. 2027 à 9h", l: "Hôtel Memling", p: 20, g: "linear-gradient(160deg,#14b8a6,#1d4ed8 60%,#0a1f3d)", image: "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&auto=format&fit=crop&q=80" },
-  { id: 7, t: "Match de gala", c: "Sport", d: "17 janv. 2027 à 15h", l: "Stade des Martyrs", p: 5, g: "linear-gradient(160deg,#22c55e,#047857 60%,#062b22)", image: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1200&auto=format&fit=crop&q=80" }
-];
-let FEAT = EV.slice(0, 3);
+const EV = [];
+let FEAT = [];
+let eventsLoadState = "loading";
 let cat = "Tous", hi = 0;
 let searchCategory = "Tous", searchText = "", selectedTicket = "standard", hasAuthenticatedSession = false;
 let checkoutState = {
@@ -142,6 +135,11 @@ const $ = (s) => document.querySelector(s);
 function renderWelcome() {
   const welcome = $("#welcome-screen");
   if (new URLSearchParams(location.search).has("screen")) return;
+  if (!EV.length) {
+    welcome.hidden = true;
+    document.body.classList.remove("welcome-open");
+    return;
+  }
   const event = EV[Math.floor(Math.random() * EV.length)];
   $("#welcome-backdrop").style.background = event.g;
   $("#welcome-image").src = event.image;
@@ -162,6 +160,11 @@ function cats() {
 
 function hero(i) {
   const e = FEAT[i];
+  if (!e) {
+    $("#hero").hidden = true;
+    return;
+  }
+  $("#hero").hidden = false;
   const bg = $("#hero-bg");
   bg.classList.add("out");
   setTimeout(() => {
@@ -182,7 +185,15 @@ const poster = (e) => `<a class="poster" href="evenement.html?id=${e.id}" style=
 
 function rails() {
   const l = cat === "Tous" ? EV : EV.filter((e) => e.c === cat);
-  if (!l.length) { $("#rails").innerHTML = '<div class="empty">Aucun événement pour le moment</div>'; return; }
+  if (!l.length) {
+    const message = eventsLoadState === "loading"
+      ? "Chargement des événements..."
+      : eventsLoadState === "error"
+        ? "Impossible de charger les événements. Vérifiez votre connexion."
+        : "Aucun événement pour le moment";
+    $("#rails").innerHTML = `<div class="empty">${message}</div>`;
+    return;
+  }
   const head = (t) => `<h2>${t}<a href="explorer.html">Voir tout<svg class="ic"><use href="#i-next"/></svg></a></h2>`;
   $("#rails").innerHTML =
     `<section class="rail">${head("Top 10 à Kinshasa")}<div class="track">${l.slice(0, 10).map((e, i) => `<div class="item"><span class="rank">${i + 1}</span>${poster(e)}</div>`).join("")}</div></section>` +
@@ -197,12 +208,21 @@ const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
 }[char]));
 
 function renderSearchResults() {
+  const resultsContainer = $("#search-results");
+  if (eventsLoadState === "loading") {
+    resultsContainer.innerHTML = '<div class="screen-empty">Chargement des événements...</div>';
+    return;
+  }
+  if (eventsLoadState === "error") {
+    resultsContainer.innerHTML = '<div class="screen-empty">Impossible de charger les événements. Vérifiez votre connexion.</div>';
+    return;
+  }
   const query = searchText.trim().toLocaleLowerCase("fr");
   const results = EV.filter((e) => {
     const matchesText = !query || `${e.t} ${e.c} ${e.l}`.toLocaleLowerCase("fr").includes(query);
     return matchesText && (searchCategory === "Tous" || e.c === searchCategory);
   });
-  $("#search-results").innerHTML = results.length
+  resultsContainer.innerHTML = results.length
     ? results.map((e) => `<a class="search-result" href="evenement.html?id=${e.id}">
         <div class="result-art" style="--event-gradient:${e.g};${e.image ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span>♫</span></div>
         <div class="result-copy"><strong>${escapeHTML(e.t)}</strong><small>${escapeHTML(e.d)}<br>${escapeHTML(e.l)}</small>
@@ -256,7 +276,7 @@ function renderEvent(id) {
     </div>
     <article class="event-content">
       <div class="event-heading"><h1>${escapeHTML(e.t)} <span class="verified" aria-label="Organisateur vérifié">✓</span></h1>
-        <button class="cover-control favorite" type="button" data-favorite aria-label="Ajouter aux favoris" aria-pressed="false">♡</button>
+        <button class="cover-control favorite" type="button" data-favorite aria-label="Ajouter aux favoris" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
       </div>
       <div class="event-rating"><b>★</b> ${ratings[Number(e.id) - 1] || "—"} <span>${Number.isFinite(Number(e.id)) ? `(${(120 + Number(e.id) * 83).toLocaleString("fr-FR")} avis)` : ""}</span></div>
       <div class="event-facts">
@@ -274,7 +294,12 @@ function renderEvent(id) {
 
 async function loadPublishedEvents() {
   const config = window.TIKETI_CONFIG;
-  if (!config || !config.supabaseUrl || !config.supabaseAnonKey) return;
+  if (!config || !config.supabaseUrl || !config.supabaseAnonKey) {
+    eventsLoadState = "error";
+    rails();
+    if (new URLSearchParams(location.search).get("screen") === "search") renderSearchResults();
+    return;
+  }
   try {
     const client = checkoutClient();
     let response = await client.from("events")
@@ -322,6 +347,7 @@ async function loadPublishedEvents() {
       };
     });
     EV.splice(0, EV.length, ...events);
+    eventsLoadState = "loaded";
     FEAT = EV.slice(0, 3);
     CATS.splice(1, CATS.length - 1, ...Array.from(new Set(events.map((event) => event.c))));
     cat = "Tous";
@@ -334,12 +360,16 @@ async function loadPublishedEvents() {
       $("#hero").hidden = true;
     }
     rails();
+    renderWelcome();
     if (new URLSearchParams(location.search).get("screen") === "event") {
       renderEvent(new URLSearchParams(location.search).get("id"));
     } else if (new URLSearchParams(location.search).get("screen") === "search") {
       renderSearchResults();
     }
   } catch (error) {
+    eventsLoadState = "error";
+    rails();
+    if (new URLSearchParams(location.search).get("screen") === "search") renderSearchResults();
     console.error("Chargement des événements Supabase impossible.", error);
     toast(error.message || "Impossible de charger les événements.");
   }
@@ -3680,7 +3710,7 @@ document.addEventListener("click", async (ev) => {
     const button = ev.target.closest("[data-favorite]");
     const active = button.getAttribute("aria-pressed") !== "true";
     button.setAttribute("aria-pressed", String(active));
-    button.textContent = active ? "♥" : "♡";
+    button.setAttribute("aria-label", active ? "Retirer des favoris" : "Ajouter aux favoris");
     return;
   }
   if (ev.target.closest("[data-ticket]")) {

@@ -51,7 +51,10 @@ body.in-screen .hero,body.in-screen #rails{display:none}
 .cover-control{width:38px;height:38px;border:0;border-radius:50%;background:rgba(13,10,35,.28);color:#fff;font-size:1.5rem;cursor:pointer;backdrop-filter:blur(8px)}
 .cover-control[aria-label="Retour"]{border:0;background:transparent;box-shadow:none;backdrop-filter:none}
 .cover-control svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.cover-control.favorite{font-size:1.3125rem}
+.cover-control.favorite{width:44px;height:44px;min-width:44px;display:grid;place-items:center;padding:0}
+.cover-control.favorite svg{width:24px;height:24px}
+.cover-control.favorite[aria-pressed="true"] svg{fill:currentColor}
+.cover-control.favorite:focus-visible{outline:2px solid #ff6b85;outline-offset:3px}
 .cover-label{position:absolute;left:18px;bottom:15px;z-index:1;font-size:var(--text-xs);font-weight:700;letter-spacing:.16em}
 .event-content{padding-top:13px}
 .event-heading{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}
