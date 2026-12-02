@@ -679,13 +679,15 @@ function renderEmailConfirmation() {
   screenView.innerHTML = `<section class="signup-screen confirmation-screen">
       <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
       <h1>${isPhone ? "Confirme ton numéro" : "Confirme ton adresse e-mail"}</h1>
-      <p class="signup-subtitle">${isPhone ? "Saisis le code à 6 chiffres envoyé par SMS à" : "Saisis le code à 6 chiffres envoyé par e-mail à"}</p>
+      <p class="signup-subtitle">${isPhone ? "Saisis le code à 6 chiffres envoyé par SMS à" : "Un lien de confirmation a été envoyé par e-mail à"}</p>
       <p class="confirmation-address">${escapeHTML(contact)}</p>
-      <form class="signup-form" data-signup-confirmation-form>
-        <label class="signup-field"><input name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="Code de confirmation à 6 chiffres" required></label>
-        <button class="signup-submit" type="submit">Confirmer</button>
-      </form>
-      <button class="confirmation-resend" type="button" data-resend-confirmation>${isPhone ? "Renvoyer le code par SMS" : "Renvoyer le code par e-mail"}</button>
+      ${isPhone
+        ? `<form class="signup-form" data-signup-confirmation-form>
+            <label class="signup-field"><input name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="Code de confirmation à 6 chiffres" required></label>
+            <button class="signup-submit" type="submit">Confirmer</button>
+          </form>`
+        : '<p class="confirmation-link-note">Ouvre cet e-mail et clique sur le lien pour confirmer ton compte. Pense à vérifier les courriers indésirables.</p>'}
+      <button class="confirmation-resend" type="button" data-resend-confirmation>${isPhone ? "Renvoyer le code par SMS" : "Renvoyer le lien par e-mail"}</button>
       <p class="signup-login"><button type="button" data-confirmation-back>Retour à la connexion</button></p>
     </section>`;
 }
@@ -2871,7 +2873,10 @@ async function submitAuthForm(form, isSignup) {
     const result = isSignup
       ? await client.auth.signUp({
           ...credentials,
-          options: { data: { full_name: name, name } }
+          options: {
+            data: { full_name: name, name },
+            ...(isEmail ? { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() } : {})
+          }
         })
       : await client.auth.signInWithPassword(credentials);
     if (result.error) throw result.error;
@@ -2884,7 +2889,7 @@ async function submitAuthForm(form, isSignup) {
         authReturnScreen = "profile";
         authReturnId = null;
         navigateTo("email-confirmation");
-        toast(credentials.email ? "Un code de confirmation a été envoyé par e-mail." : "Un code de confirmation a été envoyé par SMS.");
+        toast(credentials.email ? "Un lien de confirmation a été envoyé par e-mail." : "Un code de confirmation a été envoyé par SMS.");
       } else {
         toast(isSignup
           ? "Impossible de terminer la création du compte."
@@ -2942,13 +2947,18 @@ async function resendSignupConfirmation(button) {
     const isEmail = contact.includes("@");
     const request = {
       type: "signup",
-      ...(isEmail ? { email: contact } : { phone: contact })
+      ...(isEmail
+        ? {
+            email: contact,
+            options: { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() }
+          }
+        : { phone: contact })
     };
     const result = await checkoutClient().auth.resend({
       ...request
     });
     if (result.error) throw result.error;
-    toast(isEmail ? "Code de confirmation renvoyé par e-mail." : "Code de confirmation renvoyé par SMS.");
+    toast(isEmail ? "Lien de confirmation renvoyé par e-mail." : "Code de confirmation renvoyé par SMS.");
   } catch (error) {
     toast(error.message || "Impossible de renvoyer la confirmation.");
   } finally {
