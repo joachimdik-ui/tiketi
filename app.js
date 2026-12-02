@@ -1,10 +1,10 @@
 // Tiketi - accueil
 const CATS = ["Tous", "Concerts", "Mariages", "Conférences", "Sport", "Soirées"];
 const EV = [
-  { id: 1, t: "Grand Concert Fally Ipupa", c: "Concerts", d: "Sam. 20 déc. 2026 à 19h", l: "Stade des Martyrs", p: 15, g: "linear-gradient(160deg,#6d3df5,#d946ef 60%,#2a0a4a)", image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1200&auto=format&fit=crop&q=80" },
-  { id: 2, t: "Concert Gospel", c: "Concerts", d: "Dim. 21 déc. 2026 à 17h", l: "Palais du Peuple", p: 10, g: "linear-gradient(160deg,#0ea5e9,#4f46e5 60%,#1b1048)", image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?w=1200&auto=format&fit=crop&q=80" },
+  { id: 1, t: "Grand Concert Fally Ipupa", c: "Concerts", d: "Sam. 20 déc. 2026 à 19h", l: "Stade des Martyrs", p: 15, g: "linear-gradient(160deg,#0251B0,#D1FF42 60%,#06284d)", image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1200&auto=format&fit=crop&q=80" },
+  { id: 2, t: "Concert Gospel", c: "Concerts", d: "Dim. 21 déc. 2026 à 17h", l: "Palais du Peuple", p: 10, g: "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)", image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?w=1200&auto=format&fit=crop&q=80" },
   { id: 3, t: "Soirée Afrobeat", c: "Soirées", d: "Ven. 26 déc. 2026 à 20h", l: "Kin Plaza", p: 12, g: "linear-gradient(160deg,#f97316,#be185d 60%,#3b0a2a)", image: "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=1200&auto=format&fit=crop&q=80" },
-  { id: 4, t: "Festival Kinshasa Live Music", c: "Concerts", d: "15 déc. à 18h", l: "Kinshasa", p: 15, g: "linear-gradient(160deg,#7c3aed,#2563eb 60%,#0f1747)", image: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1200&auto=format&fit=crop&q=80" },
+  { id: 4, t: "Festival Kinshasa Live Music", c: "Concerts", d: "15 déc. à 18h", l: "Kinshasa", p: 15, g: "linear-gradient(160deg,#0251B0,#2563eb 60%,#0f1747)", image: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1200&auto=format&fit=crop&q=80" },
   { id: 5, t: "Mariage M. & J. Tshibala", c: "Mariages", d: "20 déc. à 16h", l: "Salle des Fêtes", p: 10, g: "linear-gradient(160deg,#f59e0b,#ec4899 60%,#4a1230)", image: "https://images.unsplash.com/photo-1519741497674-611481863552?w=1200&auto=format&fit=crop&q=80" },
   { id: 6, t: "Conférence Jeunes Leaders", c: "Conférences", d: "10 janv. 2027 à 9h", l: "Hôtel Memling", p: 20, g: "linear-gradient(160deg,#14b8a6,#1d4ed8 60%,#0a1f3d)", image: "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&auto=format&fit=crop&q=80" },
   { id: 7, t: "Match de gala", c: "Sport", d: "17 janv. 2027 à 15h", l: "Stade des Martyrs", p: 5, g: "linear-gradient(160deg,#22c55e,#047857 60%,#062b22)", image: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1200&auto=format&fit=crop&q=80" }
@@ -101,9 +101,8 @@ const SEND_CHANNELS = [
 ];
 const INVITE_PALETTES = {
   gold: ["#b7793e", "#ead2a3"],
-  violet: ["#6736ec", "#d9c8ff"],
   rose: ["#be456d", "#ffd0dc"],
-  blue: ["#2878b8", "#c5e8ff"],
+  blue: ["#0251B0", "#C7D1DD"],
   green: ["#328365", "#c5eadb"]
 };
 let notificationFilter = "Toutes";
@@ -255,8 +254,8 @@ async function loadPublishedEvents() {
     if (!Array.isArray(data)) throw new Error("Réponse invalide lors du chargement des événements.");
 
     const gradients = [
-      "linear-gradient(160deg,#6d3df5,#d946ef 60%,#2a0a4a)",
-      "linear-gradient(160deg,#0ea5e9,#4f46e5 60%,#1b1048)",
+      "linear-gradient(160deg,#0251B0,#D1FF42 60%,#06284d)",
+      "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)",
       "linear-gradient(160deg,#f97316,#be185d 60%,#3b0a2a)"
     ];
     const events = data.map((row, index) => {
@@ -2311,7 +2310,7 @@ function renderPurchasedTickets() {
   screenView.innerHTML = `<section class="tickets-page">
     <div class="tickets-toolbar"><button class="create-back" type="button" data-purchased-back aria-label="Retour">‹</button><h1>Mes billets</h1><span class="tickets-count">${tickets.length} billets</span></div>
     <div class="ticket-list">${tickets.map((ticket) => `<article class="ticket-detail-card purchased-ticket">
-      <div class="ticket-detail-art" style="--event-gradient:linear-gradient(120deg,var(--accent),#30204e)"><span class="ticket-detail-brand">Tiketi · Billet</span><span class="wallet-ticket-status">CONFIRMÉ</span></div>
+      <div class="ticket-detail-art" style="--event-gradient:linear-gradient(120deg,var(--accent),#06284d)"><span class="ticket-detail-brand">Tiketi · Billet</span><span class="wallet-ticket-status">CONFIRMÉ</span></div>
       <div class="ticket-detail-body">
         <h2>${escapeHTML(ticket.event_title)}</h2>
         <p class="ticket-detail-meta">${escapeHTML(ticket.event_date)}<br>${escapeHTML(ticket.venue)}</p>
