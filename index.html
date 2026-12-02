@@ -677,6 +677,89 @@ body .wallet-ticket-meta{color:var(--screen-muted);font-size:.6875rem}
 .ticket-qr-unavailable{min-height:180px;display:grid;place-items:center;padding:20px;color:var(--screen-muted);font-size:var(--text-sm)}
 @keyframes checkout-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.checkout-pulse{animation:none}}
+
+/* Mise en page desktop; les écrans étroits conservent le parcours mobile/PWA. */
+@media(min-width:900px){
+  :root{--desktop-sidebar:224px}
+  body{width:auto;max-width:none;min-height:100vh;margin:0;padding:0 0 0 calc(var(--desktop-sidebar) + 48px)}
+  body.fullscreen-screen,body.qr-screen,body.payment-screen{padding-left:0}
+  .top{left:0;right:0;width:100%;max-width:none;transform:none;padding:18px 48px 12px calc(var(--desktop-sidebar) + 48px);background:rgba(10,10,16,.9);backdrop-filter:blur(16px);border-bottom-color:rgba(255,255,255,.08)}
+  .top-row,.cats{max-width:1440px;margin-left:auto;margin-right:auto}
+  .cats{margin-top:14px;padding:0;overflow-x:auto}
+  .hero{height:min(78vh,740px);min-height:560px;padding:190px clamp(40px,6vw,96px) 56px}
+  .hero-in{max-width:720px}
+  .hero h1{max-width:680px;font-size:clamp(3rem,5vw,5.25rem)}
+  .hero .meta{font-size:1rem}
+  .btns{max-width:560px}
+  .b{height:52px}
+  #rails{max-width:1520px;margin:0 auto;padding:0 clamp(32px,4vw,64px) 64px}
+  .rail{margin:40px 0 0}
+  .rail h2{padding:0 0 16px}
+  .track{gap:16px;padding:0;scroll-padding:0}
+  .poster{width:clamp(160px,14vw,210px);border-radius:14px}
+  .item .poster{width:clamp(145px,12vw,180px)}
+  .rank{font-size:clamp(6rem,8vw,8rem)}
+  .land{width:clamp(260px,23vw,350px);border-radius:14px}
+  .tabbar{position:fixed;left:20px;right:auto;top:50%;bottom:auto;transform:translateY(-50%);width:var(--desktop-sidebar);max-width:var(--desktop-sidebar);flex-direction:column;gap:4px;padding:12px;border-radius:20px}
+  .tab{width:100%;min-height:50px;flex:none;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 12px;border-radius:12px;font-size:.875rem}
+  .tab-icon{width:22px;height:22px}
+  #screen-view{width:100%;max-width:1520px;min-height:100vh;margin:0 auto;padding:32px clamp(32px,4vw,64px) 64px}
+  .screen-toolbar{position:relative;top:auto;margin:0 0 24px;padding:0;background:transparent;backdrop-filter:none;border:0}
+  .screen-categories{flex-wrap:wrap;margin:0 0 24px;padding:0;overflow:visible}
+  .screen-results{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .search-result{min-height:96px;padding:14px}
+  #screen-view>.event-cover{height:clamp(320px,36vw,480px);margin:0 clamp(-64px,-4vw,-32px);border-radius:18px}
+  #screen-view>.event-cover:after{font-size:clamp(9rem,20vw,18rem)}
+  .cover-actions{position:absolute;top:24px;left:32px;right:32px;width:auto;transform:none}
+  #screen-view>.event-content{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:0 32px;width:100%;max-width:1160px;margin:0 auto;padding:32px 0 90px}
+  #screen-view>.event-content>.event-heading,
+  #screen-view>.event-content>.event-rating,
+  #screen-view>.event-content>.event-facts,
+  #screen-view>.event-content>.event-section:first-of-type{grid-column:1}
+  #screen-view>.event-content>#ticket-section{grid-column:2;grid-row:1 / span 4;align-self:start;margin:0;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+  .event-buy{left:auto;right:48px;bottom:32px;transform:none;width:min(320px,calc(100% - 48px));height:52px}
+  #screen-view .signup-screen{width:100%;max-width:480px;margin:40px auto;padding:32px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+  #screen-view .profile-cover{max-width:1100px;margin:0 auto;padding:32px;border-radius:20px}
+  #screen-view .profile-content{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.8fr);gap:24px;max-width:1100px;margin:24px auto 0}
+  #screen-view .create-event,
+  #screen-view .invite-design,
+  #screen-view .guest-page,
+  #screen-view .send-page,
+  #screen-view .my-events-page,
+  #screen-view .my-invitations-page,
+  #screen-view .tickets-page,
+  #screen-view .tracking-page,
+  #screen-view .notifications-page,
+  #screen-view .settings-page,
+  #screen-view .about-page,
+  #screen-view .support-page,
+  #screen-view .earnings-page,
+  #screen-view .scan-access-page,
+  #screen-view .scan-event-page,
+  #screen-view .scan-history-page,
+  #screen-view .checkout-page,
+  #screen-view .ticket-detail-page{width:100%;max-width:1120px;margin-left:auto;margin-right:auto}
+  #screen-view .create-type-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #screen-view .my-event-list,
+  #screen-view .my-invitation-list{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+  #screen-view .my-events-create{max-width:360px}
+  #screen-view .earnings-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  #screen-view .tickets-page{min-height:0;margin-top:0;margin-bottom:0;padding:24px;border:1px solid var(--line);border-radius:20px}
+  #screen-view .ticket-list{grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px}
+  #screen-view .wallet-ticket{width:100%;max-width:none;min-height:190px}
+  #screen-view .wallet-ticket-info{min-height:190px}
+  #screen-view .checkout-page{max-width:760px}
+  #screen-view .checkout-methods{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .offline-banner{left:var(--desktop-sidebar);width:calc(100% - var(--desktop-sidebar));transform:none}
+  .toast{left:calc(var(--desktop-sidebar) + (100vw - var(--desktop-sidebar))/2)}
+  .welcome-screen{left:0;width:100%;transform:none;padding-left:calc(var(--desktop-sidebar) + clamp(40px,6vw,88px));padding-right:clamp(40px,8vw,120px)}
+  .welcome-content{max-width:620px;margin:0}
+  .welcome-content h1{max-width:620px}
+  .welcome-explore{max-width:320px}
+  body.fullscreen-screen #screen-view,
+  body.qr-screen #screen-view,
+  body.payment-screen #screen-view{max-width:none;margin:0;padding:0}
+}
 </style>
 </head>
 <body>
