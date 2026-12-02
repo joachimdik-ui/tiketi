@@ -1,0 +1,5 @@
+[functions.payment-webhook]
+verify_jwt = false
+
+[functions.manage-event-payouts]
+verify_jwt = true
