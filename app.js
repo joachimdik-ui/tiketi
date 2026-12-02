@@ -643,15 +643,12 @@ function startCheckoutCountdown(expiresAt) {
 
 function renderAuth(mode) {
   const isSignup = mode === "signup";
-  const pendingContact = !isSignup ? sessionStorage.getItem("tiketi-pending-confirmation-contact") : null;
-  const pendingKind = !isSignup ? sessionStorage.getItem("tiketi-pending-confirmation-kind") : null;
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
   screenView.innerHTML = `<section class="signup-screen">
       <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
       <h1>${isSignup ? "Créez votre compte" : "Connectez-vous"}</h1>
-      ${pendingContact ? `<div class="auth-confirmation-note"><p>${pendingKind === "phone" ? "Saisissez le code reçu par SMS au" : "Confirmez votre adresse avec le lien envoyé à"} <strong>${escapeHTML(pendingContact)}</strong>.</p>${pendingKind === "phone" ? `<form class="signup-form" data-signup-confirmation-form><label class="signup-field"><input name="token" inputmode="numeric" autocomplete="one-time-code" placeholder="Code de confirmation" required></label><button class="signup-submit" type="submit">Confirmer</button></form>` : ""}<button type="button" data-resend-confirmation>${pendingKind === "phone" ? "Renvoyer le code" : "Renvoyer le lien"}</button></div>` : ""}
       <form class="signup-form" id="${isSignup ? "signup-form" : "login-form"}">
         ${isSignup ? '<label class="signup-field"><input name="name" type="text" placeholder="Nom complet" autocomplete="name" required></label>' : ""}
         <label class="signup-field"><input name="contact" type="text" placeholder="Email ou téléphone" autocomplete="${isSignup ? "email" : "username"}" required></label>
@@ -667,6 +664,31 @@ function renderAuth(mode) {
 
 function renderSignup() { renderAuth("signup"); }
 function renderLogin() { renderAuth("login"); }
+
+function renderEmailConfirmation() {
+  const contact = sessionStorage.getItem("tiketi-pending-confirmation-contact");
+  if (!contact) {
+    navigateTo("login");
+    return;
+  }
+  const kind = sessionStorage.getItem("tiketi-pending-confirmation-kind");
+  const isPhone = kind === "phone";
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  screenView.innerHTML = `<section class="signup-screen confirmation-screen">
+      <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
+      <h1>${isPhone ? "Confirme ton numéro" : "Confirme ton adresse e-mail"}</h1>
+      <p class="signup-subtitle">${isPhone ? "Saisis le code à 6 chiffres envoyé par SMS à" : "Saisis le code à 6 chiffres envoyé par e-mail à"}</p>
+      <p class="confirmation-address">${escapeHTML(contact)}</p>
+      <form class="signup-form" data-signup-confirmation-form>
+        <label class="signup-field"><input name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="Code de confirmation à 6 chiffres" required></label>
+        <button class="signup-submit" type="submit">Confirmer</button>
+      </form>
+      <button class="confirmation-resend" type="button" data-resend-confirmation>${isPhone ? "Renvoyer le code par SMS" : "Renvoyer le code par e-mail"}</button>
+      <p class="signup-login"><button type="button" data-confirmation-back>Retour à la connexion</button></p>
+    </section>`;
+}
 
 function renderProfileContent(user, profile) {
   const metadata = user && user.user_metadata ? user.user_metadata : {};
@@ -2515,6 +2537,10 @@ function renderRoute() {
     renderLogin();
     return;
   }
+  if (screen === "email-confirmation") {
+    renderEmailConfirmation();
+    return;
+  }
   if (screen === "profile") {
     renderProfile();
     return;
@@ -2838,18 +2864,14 @@ async function submitAuthForm(form, isSignup) {
     return;
   }
 
+  const isEmail = contact.includes("@");
+  const credentials = isEmail ? { email: contact, password } : { phone: contact, password };
   try {
     const client = checkoutClient();
-    const credentials = contact.includes("@")
-      ? { email: contact, password }
-      : { phone: contact, password };
     const result = isSignup
       ? await client.auth.signUp({
           ...credentials,
-          options: {
-            data: { full_name: name, name },
-            emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString()
-          }
+          options: { data: { full_name: name, name } }
         })
       : await client.auth.signInWithPassword(credentials);
     if (result.error) throw result.error;
@@ -2861,8 +2883,8 @@ async function submitAuthForm(form, isSignup) {
         sessionStorage.setItem("tiketi-pending-confirmation-kind", credentials.email ? "email" : "phone");
         authReturnScreen = "profile";
         authReturnId = null;
-        navigateTo("login");
-        toast(credentials.email ? "Compte créé. Consultez votre boîte mail et vos courriers indésirables." : "Compte créé. Saisissez le code reçu par SMS.");
+        navigateTo("email-confirmation");
+        toast(credentials.email ? "Un code de confirmation a été envoyé par e-mail." : "Un code de confirmation a été envoyé par SMS.");
       } else {
         toast(isSignup
           ? "Impossible de terminer la création du compte."
@@ -2894,6 +2916,17 @@ async function submitAuthForm(form, isSignup) {
       ? `Connexion effectuée, mais le profil n’a pas pu être synchronisé : ${profileSyncError.message}`
       : isSignup ? "Compte créé et connecté." : "Connexion effectuée.");
   } catch (error) {
+    const errorCode = String(error.code || "").toLowerCase();
+    const errorMessage = String(error.message || "").toLowerCase();
+    const confirmationRequired = isEmail
+      ? errorCode === "email_not_confirmed" || errorMessage.includes("email not confirmed")
+      : errorCode === "phone_not_confirmed" || errorMessage.includes("phone not confirmed");
+    if (!isSignup && confirmationRequired) {
+      sessionStorage.setItem("tiketi-pending-confirmation-contact", contact);
+      sessionStorage.setItem("tiketi-pending-confirmation-kind", isEmail ? "email" : "phone");
+      navigateTo("email-confirmation");
+      return;
+    }
     toast(error.message || "Impossible de se connecter à Supabase.");
   }
 }
@@ -2911,12 +2944,11 @@ async function resendSignupConfirmation(button) {
       type: "signup",
       ...(isEmail ? { email: contact } : { phone: contact })
     };
-    if (isEmail) request.options = { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() };
     const result = await checkoutClient().auth.resend({
       ...request
     });
     if (result.error) throw result.error;
-    toast(isEmail ? "Lien renvoyé. Vérifiez aussi les courriers indésirables." : "Code renvoyé par SMS.");
+    toast(isEmail ? "Code de confirmation renvoyé par e-mail." : "Code de confirmation renvoyé par SMS.");
   } catch (error) {
     toast(error.message || "Impossible de renvoyer la confirmation.");
   } finally {
@@ -3001,6 +3033,10 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.closest("[data-go-search]")) { navigateTo("search"); return; }
   if (ev.target.closest("[data-resend-confirmation]")) {
     await resendSignupConfirmation(ev.target.closest("[data-resend-confirmation]"));
+    return;
+  }
+  if (ev.target.closest("[data-confirmation-back]")) {
+    navigateTo("login");
     return;
   }
   if (ev.target.closest("[data-pick-profile-avatar]")) {

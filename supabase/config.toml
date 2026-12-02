@@ -1,3 +1,11 @@
+[auth.email]
+enable_confirmations = true
+otp_length = 6
+
+[auth.email.template.confirmation]
+subject = "Ton code de confirmation Tiketi"
+content_path = "./supabase/templates/confirmation.html"
+
 [functions.payment-webhook]
 verify_jwt = false
 
