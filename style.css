@@ -20,6 +20,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* Bandeau à la une */
 .hero{position:relative;height:min(80vh,620px);min-height:470px;display:flex;flex-direction:column;justify-content:flex-end;padding:0 18px 20px;overflow:hidden}
+.hero.hero-empty{height:calc(116px + env(safe-area-inset-top,0px));min-height:calc(116px + env(safe-area-inset-top,0px));padding:0;background:var(--bg)}
+.hero.hero-empty .hero-bg{display:none}
 .hero-bg{position:absolute;inset:0;transition:opacity .35s}
 .hero-bg.out{opacity:0}
 .hero-bg::before{content:"";position:absolute;inset:0;background:radial-gradient(60% 40% at 72% 26%,rgba(255,255,255,.3),transparent 70%),radial-gradient(55% 35% at 15% 58%,rgba(0,0,0,.4),transparent 70%)}

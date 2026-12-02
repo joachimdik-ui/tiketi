@@ -160,15 +160,21 @@ function cats() {
 
 function hero(i) {
   const e = FEAT[i];
+  const heroElement = $("#hero");
+  const background = $("#hero-bg");
+  const content = document.querySelector(".hero-in");
   if (!e) {
-    $("#hero").hidden = true;
+    heroElement.classList.add("hero-empty");
+    background.hidden = true;
+    content.hidden = true;
     return;
   }
-  $("#hero").hidden = false;
-  const bg = $("#hero-bg");
-  bg.classList.add("out");
+  heroElement.classList.remove("hero-empty");
+  background.hidden = false;
+  content.hidden = false;
+  background.classList.add("out");
   setTimeout(() => {
-    bg.style.background = e.image
+    background.style.background = e.image
       ? `linear-gradient(180deg,rgba(8,6,20,.08),rgba(8,6,20,.58)),url("${e.image.replace(/"/g, "%22")}") center/cover`
       : e.g;
     $("#h-badge").textContent = i === 0 ? "À la une" : e.c;
@@ -176,8 +182,8 @@ function hero(i) {
     $("#h-meta").textContent = e.d + " — " + e.l;
     $("#h-buy").href = $("#h-det").href = "evenement.html?id=" + e.id;
     $("#dots").innerHTML = FEAT.map((_, k) => `<span class="${k === i ? "on" : ""}"></span>`).join("");
-    bg.classList.remove("out");
-  }, i === hi && bg.style.background ? 250 : 0);
+    background.classList.remove("out");
+  }, i === hi && background.style.background ? 250 : 0);
   hi = i;
 }
 
@@ -353,14 +359,8 @@ async function loadPublishedEvents() {
     cat = "Tous";
     searchCategory = "Tous";
     cats();
-    if (FEAT.length) {
-      $("#hero").hidden = false;
-      hero(0);
-    } else {
-      $("#hero").hidden = true;
-    }
+    hero(0);
     rails();
-    renderWelcome();
     if (new URLSearchParams(location.search).get("screen") === "event") {
       renderEvent(new URLSearchParams(location.search).get("id"));
     } else if (new URLSearchParams(location.search).get("screen") === "search") {

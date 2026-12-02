@@ -1,4 +1,4 @@
-const CACHE_NAME = "tiketi-mobile-v19";
+const CACHE_NAME = "tiketi-mobile-v20";
 const CORE_ASSETS = [
   "./",
   "./index.html",
