@@ -62,26 +62,31 @@ const EVENT_TYPE_ICONS = {
 };
 const eventDraft = {
   title: "", date: "", time: "", venue: "", description: "",
-  coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null,
+  coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null, coverImageChanged: false,
   invitationImageFile: null, invitationImagePreviewUrl: "", invitationImagePath: null, invitationImageChanged: false,
   ticketCurrency: "USD",
   ticketCategories: [{ name: "Standard", price: "15" }, { name: "VIP", price: "45" }]
 };
 const createdEvents = [];
 let nextCreatedEventId = 1, activeCreatedEventId = null;
+let isEditingEvent = false;
 let currentAuthUser = null, currentProfileData = null;
 let profileLoadedForUser = null, profileLoadingForUser = null;
 function releaseDraftImagePreview(kind) {
   const previewKey = `${kind}ImagePreviewUrl`;
   const previewUrl = eventDraft[previewKey];
-  if (typeof previewUrl === "string" && previewUrl.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+  const imageIsSavedLocally = createdEvents.some((event) => event.image === previewUrl);
+  if (typeof previewUrl === "string" && previewUrl.startsWith("blob:") && !imageIsSavedLocally) URL.revokeObjectURL(previewUrl);
   eventDraft[previewKey] = "";
 }
 function setDraftImage(kind, file) {
   releaseDraftImagePreview(kind);
   eventDraft[`${kind}ImageFile`] = file || null;
   eventDraft[`${kind}ImagePreviewUrl`] = file ? URL.createObjectURL(file) : "";
-  if (kind === "cover") eventDraft.coverImagePath = null;
+  if (kind === "cover") {
+    eventDraft.coverImagePath = null;
+    eventDraft.coverImageChanged = true;
+  }
   if (kind === "invitation") {
     eventDraft.invitationImagePath = null;
     eventDraft.invitationImageChanged = true;
@@ -92,7 +97,7 @@ function resetEventDraft() {
   releaseDraftImagePreview("invitation");
   Object.assign(eventDraft, {
     title: "", date: "", time: "", venue: "", description: "",
-    coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null,
+    coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null, coverImageChanged: false,
     invitationImageFile: null, invitationImagePreviewUrl: "", invitationImagePath: null, invitationImageChanged: false,
     ticketCurrency: "USD",
     ticketCategories: [{ name: "Standard", price: "15" }, { name: "VIP", price: "45" }]
@@ -100,6 +105,7 @@ function resetEventDraft() {
   createStep = 1;
   selectedEventType = "Concert";
   activeCreatedEventId = null;
+  isEditingEvent = false;
 }
 function formatTicketPrice(value) {
   const amount = Number(value);
@@ -204,7 +210,7 @@ function rails() {
   $("#rails").innerHTML =
     `<section class="rail">${head("Top 10 à Kinshasa")}<div class="track">${l.slice(0, 10).map((e, i) => `<div class="item"><span class="rank">${i + 1}</span>${poster(e)}</div>`).join("")}</div></section>` +
     `<section class="rail">${head("Populaires en ce moment")}<div class="track">${l.map(poster).join("")}</div></section>` +
-    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g};${e.image ? `background-image:url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span class="pill">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
+    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g};${e.image ? `background-image:url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span class="event-price-ticket event-price-ticket-overlay">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
 }
 
 const screenView = $("#screen-view");
@@ -233,7 +239,7 @@ function renderSearchResults() {
         <div class="result-art" style="--event-gradient:${e.g};${e.image ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span>♫</span></div>
         <div class="result-copy"><strong>${escapeHTML(e.t)}</strong><small>${escapeHTML(e.d)}<br>${escapeHTML(e.l)}</small>
           <div class="result-rating">${Number.isFinite(Number(e.id)) ? `<b>★</b> ${ratings[Number(e.id) - 1] || "—"} <span>(${Math.round(120 + Number(e.id) * 83)} avis)</span>` : "Événement publié"}</div>
-        </div><span class="result-price">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span>
+        </div><span class="result-price event-price-ticket">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span>
       </a>`).join("")
     : '<div class="screen-empty">Aucun événement trouvé. Essayez un autre mot-clé.</div>';
 }
@@ -292,7 +298,7 @@ function renderEvent(id) {
       </div>
       <section class="event-section"><h2>À propos</h2><p>Un rendez-vous ${escapeHTML(e.c.toLowerCase())} à ne pas manquer à Kinshasa. Retrouvez ${escapeHTML(e.t)} dans une ambiance exceptionnelle.</p></section>
       <section class="event-section" id="ticket-section"><h2>Catégories de billets</h2>
-        <div class="ticket-options">${categories.map((category, index) => `<button class="ticket-option ${index === 0 ? "selected" : ""}" type="button" data-ticket="${escapeHTML(category.key)}" data-category-id="${category.id ? escapeHTML(category.id) : ""}" aria-pressed="${index === 0}"><span>${escapeHTML(category.name)}</span><strong>${category.price === null || category.price === undefined ? "[PRIX]" : escapeHTML(serverMoney(category.price, e.ticketCurrency || "USD"))}</strong></button>`).join("")}</div>
+        <div class="ticket-options">${categories.map((category, index) => `<button class="ticket-option ${index === 0 ? "selected" : ""}" type="button" data-ticket="${escapeHTML(category.key)}" data-category-id="${category.id ? escapeHTML(category.id) : ""}" aria-pressed="${index === 0}"><span>${escapeHTML(category.name)}</span><span class="event-price-ticket event-price-ticket-inline">${category.price === null || category.price === undefined ? "[PRIX]" : escapeHTML(serverMoney(category.price, e.ticketCurrency || "USD"))}</span></button>`).join("")}</div>
       </section>
     </article>
     <button class="event-buy" type="button" data-buy-ticket>Continuer vers ma commande</button>`;
@@ -685,6 +691,7 @@ function renderAuth(mode) {
         <label class="signup-field"><input id="auth-password" name="password" type="password" placeholder="${isSignup ? "Mot de passe (8 caractères min.)" : "Mot de passe"}" autocomplete="${isSignup ? "new-password" : "current-password"}" ${isSignup ? "minlength=\"8\"" : ""} required><button class="signup-toggle" type="button" data-toggle-password aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3.1 3.9"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 4-.8"/></svg><svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></label>
         <button class="signup-submit" type="submit">${isSignup ? "S’inscrire" : "Se connecter"}</button>
       </form>
+      ${isSignup ? "" : '<p class="signup-login"><button type="button" data-password-reset>Mot de passe oublié ?</button></p>'}
       <div class="signup-divider">ou</div>
       <button class="signup-social" type="button" data-social="Google"><svg class="signup-social-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.64 5.92c4.46-4.13 7.12-10.21 7.12-17.57Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.88.93 7.55 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.88l-7.64-5.92c-2.13 1.43-4.86 2.28-8.26 2.28-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>Continuer avec Google</button>
       <button class="signup-social" type="button" data-social="Facebook"><svg class="signup-social-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073c0 6.022 4.388 11.027 10.125 11.927v-8.432H7.078v-3.495h3.047V9.41c0-3.017 1.792-4.684 4.533-4.684 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.49 0-1.956.93-1.956 1.883v2.26h3.328l-.532 3.495h-2.796V24C19.612 23.1 24 18.095 24 12.073Z"/></svg>Continuer avec Facebook</button>
@@ -709,16 +716,58 @@ function renderEmailConfirmation() {
   screenView.innerHTML = `<section class="signup-screen confirmation-screen">
       <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
       <h1>${isPhone ? "Confirme ton numéro" : "Confirme ton adresse e-mail"}</h1>
-      <p class="signup-subtitle">${isPhone ? "Saisis le code à 6 chiffres envoyé par SMS à" : "Un lien de confirmation a été envoyé par e-mail à"}</p>
+      <p class="signup-subtitle">${isPhone ? "Saisis le code à 6 chiffres envoyé par SMS à" : "Saisis le code à 6 chiffres reçu par e-mail, ou ouvre le lien de confirmation envoyé à"}</p>
       <p class="confirmation-address">${escapeHTML(contact)}</p>
-      ${isPhone
-        ? `<form class="signup-form" data-signup-confirmation-form>
-            <label class="signup-field"><input name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="Code de confirmation à 6 chiffres" required></label>
-            <button class="signup-submit" type="submit">Confirmer</button>
-          </form>`
-        : '<p class="confirmation-link-note">Ouvre cet e-mail et clique sur le lien pour confirmer ton compte. Pense à vérifier les courriers indésirables.</p>'}
-      <button class="confirmation-resend" type="button" data-resend-confirmation>${isPhone ? "Renvoyer le code par SMS" : "Renvoyer le lien par e-mail"}</button>
+      <form class="signup-form" data-signup-confirmation-form>
+        <label class="signup-field"><input name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="Code de confirmation à 6 chiffres" required></label>
+        <button class="signup-submit" type="submit">Confirmer</button>
+      </form>
+      ${isPhone ? "" : '<p class="confirmation-link-note">Tu peux aussi ouvrir le lien dans l’e-mail. Pense à vérifier les courriers indésirables.</p>'}
+      <button class="confirmation-resend" type="button" data-resend-confirmation>${isPhone ? "Renvoyer le code par SMS" : "Renvoyer le code ou le lien par e-mail"}</button>
       <p class="signup-login"><button type="button" data-confirmation-back>Retour à la connexion</button></p>
+    </section>`;
+}
+
+function renderPasswordReset() {
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  screenView.innerHTML = `<section class="signup-screen">
+      <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
+      <h1>Réinitialiser le mot de passe</h1>
+      <p class="signup-subtitle">Nous t’enverrons un lien pour choisir un nouveau mot de passe.</p>
+      <form class="signup-form" id="password-reset-form">
+        <label class="signup-field"><input name="email" type="email" placeholder="Adresse e-mail" autocomplete="email" required></label>
+        <button class="signup-submit" type="submit">Envoyer le lien</button>
+      </form>
+      <p class="signup-login"><button type="button" data-login>Retour à la connexion</button></p>
+    </section>`;
+}
+
+function renderPasswordUpdate() {
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  screenView.innerHTML = `<section class="signup-screen">
+      <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
+      <h1>Choisir un nouveau mot de passe</h1>
+      <form class="signup-form" id="password-update-form">
+        <label class="signup-field"><input name="password" type="password" placeholder="Nouveau mot de passe (8 caractères min.)" autocomplete="new-password" minlength="8" required></label>
+        <label class="signup-field"><input name="passwordConfirm" type="password" placeholder="Confirmer le mot de passe" autocomplete="new-password" minlength="8" required></label>
+        <button class="signup-submit" type="submit">Enregistrer le mot de passe</button>
+      </form>
+      <p class="signup-login"><button type="button" data-login>Retour à la connexion</button></p>
+    </section>`;
+}
+
+function renderAuthCallback() {
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  screenView.innerHTML = `<section class="signup-screen confirmation-screen">
+      <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
+      <h1>Vérification en cours</h1>
+      <p class="signup-subtitle">Nous vérifions ton lien. Cette page va se mettre à jour automatiquement.</p>
     </section>`;
 }
 
@@ -934,13 +983,23 @@ function renderSupport() {
     </section>`;
 }
 
-function renderMyEvents() {
-  document.body.classList.add("in-screen");
-  screenView.hidden = false;
-  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
-  const cards = createdEvents.slice().reverse().map((event) => {
-    const date = new Date(`${event.date}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-    const categories = event.ticketCategories.map((category) => {
+function renderMyEventsContent(events, loading = false, error = "") {
+  const content = document.getElementById("my-event-content");
+  if (!content) return;
+  if (loading) {
+    content.innerHTML = '<p class="my-events-feedback" role="status">Chargement de vos événements…</p>';
+    return;
+  }
+  if (error) {
+    content.innerHTML = `<p class="my-events-feedback my-events-error" role="alert">${escapeHTML(error)}</p>`;
+    return;
+  }
+  const cards = events.slice().reverse().map((event) => {
+    const parsedDate = new Date(`${event.date}T00:00:00`);
+    const date = Number.isNaN(parsedDate.getTime())
+      ? event.date || ""
+      : parsedDate.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    const categories = (Array.isArray(event.ticketCategories) ? event.ticketCategories : []).map((category) => {
       const price = Number(category.price).toLocaleString("fr-FR");
       return `<li><span>${escapeHTML(category.name)}</span><strong>${price} ${event.ticketCurrency === "CDF" ? "FC" : "$"}</strong></li>`;
     }).join("");
@@ -948,20 +1007,54 @@ function renderMyEvents() {
         <div class="my-event-overview">
           ${renderEventThumbnail(event)}
           <div class="my-event-summary">
-            <div class="my-event-meta"><span>${escapeHTML(event.type)}</span></div>
+            <div class="my-event-meta"><span>${escapeHTML(event.type || "Événement")}</span></div>
             <h2>${escapeHTML(event.title)}</h2>
-            <p>${escapeHTML(date)} à ${escapeHTML(event.time)}</p>
-            <p>${escapeHTML(event.venue)}</p>
+            <p>${escapeHTML(date)} à ${escapeHTML(event.time || "")}</p>
+            <p>${escapeHTML(event.venue || "")}</p>
           </div>
         </div>
-        <ul class="my-event-categories">${categories}</ul>
+        ${categories ? `<ul class="my-event-categories">${categories}</ul>` : ""}
+        <div class="my-event-actions">
+          <button class="my-event-edit" type="button" data-edit-my-event="${escapeHTML(event.id)}">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+            Modifier les informations
+          </button>
+        </div>
       </article>`;
   }).join("");
+  content.innerHTML = cards
+    ? `<div class="my-event-list">${cards}</div>`
+    : '<div class="my-events-empty"><h2>Aucun événement créé</h2></div>';
+}
+
+function beginEditingEvent(event) {
+  resetEventDraft();
+  isEditingEvent = true;
+  activeCreatedEventId = event.id;
+  selectedEventType = EVENT_TYPES.includes(event.type) ? event.type : "Autre";
+  eventDraft.title = event.title || "";
+  eventDraft.date = event.date || "";
+  eventDraft.time = event.time || "";
+  eventDraft.venue = event.venue || "";
+  eventDraft.description = event.description || "";
+  eventDraft.ticketCurrency = event.ticketCurrency === "CDF" ? "CDF" : "USD";
+  eventDraft.coverImagePath = event.coverImagePath || null;
+  eventDraft.coverImagePreviewUrl = event.image || (event.coverImagePath ? mediaPublicUrl(event.coverImagePath) : "");
+  eventDraft.ticketCategories = (Array.isArray(event.ticketCategories) ? event.ticketCategories : [])
+    .map((category) => ({ name: category.name, price: String(category.price), id: category.id }));
+}
+
+function renderMyEvents() {
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  const usesSupabase = Boolean(window.TIKETI_CONFIG && window.TIKETI_CONFIG.supabaseUrl && window.TIKETI_CONFIG.supabaseAnonKey && window.supabase);
   screenView.innerHTML = `<section class="my-events-page">
       <div class="my-events-toolbar"><button class="create-back" type="button" data-my-events-back aria-label="Retour">‹</button><h1>Mes événements</h1></div>
-      ${cards ? `<div class="my-event-list">${cards}</div>` : `<div class="my-events-empty"><h2>Aucun événement créé</h2></div>`}
+      <div id="my-event-content" aria-live="polite"></div>
       <button class="my-events-create" type="button" data-my-events-create>Créer un événement</button>
     </section>`;
+  renderMyEventsContent(createdEvents, usesSupabase);
   loadOrganizerEventsForScan();
 }
 
@@ -1013,7 +1106,8 @@ function renderCreateEvent() {
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "organiser.html"));
-  const steps = [1, 2, 3, 4].map((step) => `<span class="create-step ${step === createStep ? "active" : step < createStep ? "done" : ""}" ${step === createStep ? 'aria-current="step"' : ""}>${step}</span>${step < 4 ? `<span class="create-step-line ${step < createStep ? "done" : ""}"></span>` : ""}`).join("");
+  const totalSteps = isEditingEvent ? 3 : 4;
+  const steps = Array.from({ length: totalSteps }, (_, index) => index + 1).map((step) => `<span class="create-step ${step === createStep ? "active" : step < createStep ? "done" : ""}" ${step === createStep ? 'aria-current="step"' : ""}>${step}</span>${step < totalSteps ? `<span class="create-step-line ${step < createStep ? "done" : ""}"></span>` : ""}`).join("");
   let content = "";
   if (createStep === 1) {
     content = `<h2>Type d’événement</h2><div class="create-type-grid">${EVENT_TYPES.map((type) => `<button class="create-type ${type === selectedEventType ? "selected" : ""}" type="button" data-event-type="${escapeHTML(type)}" aria-pressed="${type === selectedEventType}">
@@ -1034,6 +1128,17 @@ function renderCreateEvent() {
           <small>Choisissez une image sur votre téléphone ou ordinateur (8 Mo maximum).</small>
         </label>
         ${eventDraft.coverImagePreviewUrl ? `<div class="media-preview"><img src="${escapeHTML(eventDraft.coverImagePreviewUrl)}" alt="Aperçu de l’image de couverture"><button class="media-remove" type="button" data-remove-media="cover">Retirer l’image</button></div>` : ""}
+      </div>`;
+  } else if (isEditingEvent && createStep === 3) {
+    content = `<h2>Vérifiez les modifications</h2>
+      <div class="create-summary">
+        <p>Type : <strong>${escapeHTML(selectedEventType)}</strong></p>
+        <p>Événement : <strong>${escapeHTML(eventDraft.title)}</strong></p>
+        <p>Date : <strong>${escapeHTML(eventDraft.date)} à ${escapeHTML(eventDraft.time)}</strong></p>
+        <p>Lieu : <strong>${escapeHTML(eventDraft.venue)}</strong></p>
+        ${eventDraft.coverImagePreviewUrl ? `<div class="media-preview"><img src="${escapeHTML(eventDraft.coverImagePreviewUrl)}" alt="Aperçu de l’image de couverture"></div>` : ""}
+        ${eventDraft.description ? `<p>${escapeHTML(eventDraft.description)}</p>` : ""}
+        <p class="create-notice">Les catégories et les prix des billets resteront inchangés.</p>
       </div>`;
   } else if (createStep === 3) {
     content = `<h2>Catégories de billets</h2>
@@ -1071,10 +1176,10 @@ function renderCreateEvent() {
       `;
   }
   screenView.innerHTML = `<section class="create-event">
-      <div class="create-toolbar"><button class="create-back" type="button" data-create-back aria-label="Retour">‹</button><h1>Créer un événement</h1></div>
-      <div class="create-steps" aria-label="Étape ${createStep} sur 4">${steps}</div>
+      <div class="create-toolbar"><button class="create-back" type="button" data-create-back aria-label="Retour">‹</button><h1>${isEditingEvent ? "Modifier l’événement" : "Créer un événement"}</h1></div>
+      <div class="create-steps" aria-label="Étape ${createStep} sur ${totalSteps}">${steps}</div>
       ${content}
-      <button class="create-next" type="button" data-create-next>${createStep === 4 ? "Publier l’événement" : "Suivant"}</button>
+      <button class="create-next" type="button" data-create-next>${isEditingEvent && createStep === 3 ? "Enregistrer les modifications" : !isEditingEvent && createStep === 4 ? "Publier l’événement" : "Suivant"}</button>
     </section>`;
 }
 
@@ -1913,22 +2018,52 @@ async function loadOrganizerEventsForScan() {
     const sessionResult = await client.auth.getSession();
     if (sessionResult.error) throw sessionResult.error;
     const user = sessionResult.data.session && sessionResult.data.session.user;
-    if (!user) return;
-    const eventsResult = await client.from("events").select("id,title,event_date").eq("organizer_id", user.id).order("event_date", { ascending: false });
+    if (!user) throw new Error("Connectez-vous pour consulter vos événements.");
+    const eventFields = "id,title,event_type,event_date,event_time,venue,description,ticket_currency,event_ticket_categories(id,name,price)";
+    let eventsResult = await client.from("events")
+      .select(`${eventFields},cover_image_path`)
+      .eq("organizer_id", user.id)
+      .order("event_date", { ascending: true });
+    if (eventsResult.error && ["42703", "PGRST204"].includes(eventsResult.error.code)) {
+      eventsResult = await client.from("events")
+        .select(eventFields)
+        .eq("organizer_id", user.id)
+        .order("event_date", { ascending: true });
+    }
     if (eventsResult.error) throw eventsResult.error;
     if (new URLSearchParams(location.search).get("screen") !== "my-events") return;
+    const gradients = [
+      "linear-gradient(160deg,#0251B0,#D1FF42 60%,#06284d)",
+      "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)",
+      "linear-gradient(160deg,#f97316,#be185d 60%,#3b0a2a)"
+    ];
+    const events = (Array.isArray(eventsResult.data) ? eventsResult.data : []).map((row, index) => ({
+      id: row.id,
+      type: row.event_type,
+      title: row.title,
+      date: row.event_date,
+      time: String(row.event_time || "").slice(0, 5),
+      venue: row.venue,
+      description: row.description || "",
+      ticketCurrency: row.ticket_currency,
+      ticketCategories: Array.isArray(row.event_ticket_categories) ? row.event_ticket_categories : [],
+      coverImagePath: row.cover_image_path || null,
+      image: mediaPublicUrl(row.cover_image_path),
+      g: gradients[index % gradients.length]
+    }));
+    createdEvents.splice(0, createdEvents.length, ...events);
+    renderMyEventsContent(createdEvents);
+
+    screenView.querySelector(".scan-organizer-events")?.remove();
+    if (!events.length) return;
     const section = document.createElement("section");
     section.className = "scan-organizer-events";
-    section.innerHTML = `<h2>Équipe d’accueil et scan</h2>${eventsResult.data && eventsResult.data.length
-      ? eventsResult.data.map((event) => `<article class="scan-organizer-event"><div><strong>${escapeHTML(event.title)}</strong><small>${escapeHTML(event.event_date)}</small></div><div class="scan-organizer-actions"><button type="button" data-open-event-tracking="${escapeHTML(event.id)}">Suivi</button><button type="button" data-open-organizer-scan="${escapeHTML(event.id)}">Scanner</button><button type="button" data-manage-scan="${escapeHTML(event.id)}">Gérer l’équipe</button></div></article>`).join("")
-      : '<p class="scan-access-muted">Aucun événement associé à ce compte organisateur.</p>'}`;
+    section.innerHTML = `<h2>Équipe d’accueil et scan</h2>${events.map((event) => `<article class="scan-organizer-event"><div><strong>${escapeHTML(event.title)}</strong><small>${escapeHTML(event.date)}</small></div><div class="scan-organizer-actions"><button type="button" data-open-event-tracking="${escapeHTML(event.id)}">Suivi</button><button type="button" data-open-organizer-scan="${escapeHTML(event.id)}">Scanner</button><button type="button" data-manage-scan="${escapeHTML(event.id)}">Gérer l’équipe</button></div></article>`).join("")}`;
     screenView.querySelector(".my-events-page")?.append(section);
   } catch (error) {
-    const section = document.createElement("p");
-    section.className = "scan-access-error";
-    section.setAttribute("role", "alert");
-    section.textContent = error.message || "Impossible de charger vos événements organisés.";
-    screenView.querySelector(".my-events-page")?.append(section);
+    if (new URLSearchParams(location.search).get("screen") !== "my-events") return;
+    renderMyEventsContent([], false, error.message || "Impossible de charger vos événements.");
+    screenView.querySelector(".scan-organizer-events")?.remove();
   }
 }
 
@@ -2573,6 +2708,18 @@ function renderRoute() {
     renderEmailConfirmation();
     return;
   }
+  if (screen === "password-reset") {
+    renderPasswordReset();
+    return;
+  }
+  if (screen === "password-update") {
+    renderPasswordUpdate();
+    return;
+  }
+  if (screen === "auth-callback") {
+    renderAuthCallback();
+    return;
+  }
   if (screen === "profile") {
     renderProfile();
     return;
@@ -2740,6 +2887,29 @@ function checkoutClient() {
   return appSupabaseClientInstance;
 }
 
+function authRedirectUrl(screen) {
+  const redirectUrl = new URL(location.pathname, location.origin);
+  redirectUrl.searchParams.set("screen", screen);
+  return redirectUrl.toString();
+}
+
+function authErrorMessage(error, fallback) {
+  const code = String(error && error.code || "").toLowerCase();
+  const message = String(error && error.message || "");
+  const normalizedMessage = message.toLowerCase();
+  if (!navigator.onLine || /failed to fetch|networkerror|network request failed/.test(normalizedMessage)) {
+    return "Connexion Internet indisponible. Vérifie ton réseau puis réessaie.";
+  }
+  if (code === "invalid_credentials") return "E-mail ou mot de passe incorrect.";
+  if (code === "email_not_confirmed" || normalizedMessage.includes("email not confirmed")) {
+    return "Adresse e-mail non confirmée. Saisis le code reçu ou ouvre le lien de confirmation.";
+  }
+  if (code === "over_email_send_rate_limit" || normalizedMessage.includes("email rate limit exceeded")) {
+    return "Trop de demandes d’e-mail. Réessaie plus tard ou contacte l’assistance.";
+  }
+  return message || fallback;
+}
+
 function mediaPublicUrl(path) {
   if (!path) return "";
   const result = checkoutClient().storage.from(MEDIA_BUCKET).getPublicUrl(path);
@@ -2786,7 +2956,8 @@ async function persistEventMedia(eventId, userId) {
     eventDraft.coverImagePath = await uploadMediaFile(eventDraft.coverImageFile, userId, ["events", eventId, "cover"]);
     eventDraft.coverImageFile = null;
   }
-  if (eventDraft.coverImagePath) values.cover_image_path = eventDraft.coverImagePath;
+  if (eventDraft.coverImageChanged) values.cover_image_path = eventDraft.coverImagePath;
+  else if (eventDraft.coverImagePath) values.cover_image_path = eventDraft.coverImagePath;
   if (eventDraft.invitationImageFile) {
     eventDraft.invitationImagePath = await uploadMediaFile(eventDraft.invitationImageFile, userId, ["events", eventId, "invitation"]);
     eventDraft.invitationImageFile = null;
@@ -2798,7 +2969,36 @@ async function persistEventMedia(eventId, userId) {
   const result = await client.from("events").update(values).eq("id", eventId).eq("organizer_id", userId).select("id").maybeSingle();
   if (result.error) throw result.error;
   if (!result.data) throw new Error("L’événement n’a pas été trouvé ou vous n’êtes pas son organisateur.");
+  eventDraft.coverImageChanged = false;
   eventDraft.invitationImageChanged = false;
+}
+
+async function persistEditedEvent(eventId, userId) {
+  if (!eventId || !userId) throw new Error("Connectez-vous pour modifier cet événement.");
+  if (eventDraft.coverImageFile) {
+    eventDraft.coverImagePath = await uploadMediaFile(eventDraft.coverImageFile, userId, ["events", eventId, "cover"]);
+    eventDraft.coverImageFile = null;
+  }
+  const values = {
+    title: eventDraft.title.trim(),
+    event_type: selectedEventType,
+    event_date: eventDraft.date,
+    event_time: eventDraft.time,
+    venue: eventDraft.venue.trim(),
+    description: eventDraft.description.trim(),
+    ticket_currency: eventDraft.ticketCurrency
+  };
+  if (eventDraft.coverImageChanged) values.cover_image_path = eventDraft.coverImagePath;
+
+  const result = await checkoutClient().from("events")
+    .update(values)
+    .eq("id", eventId)
+    .eq("organizer_id", userId)
+    .select("id")
+    .maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data) throw new Error("L’événement n’a pas été trouvé ou vous n’êtes pas son organisateur.");
+  eventDraft.coverImageChanged = false;
 }
 
 async function saveProfileName(user, name) {
@@ -2828,7 +3028,25 @@ function initializeAuthSession() {
         profileLoadingForUser = null;
       }
       currentAuthUser = nextUser;
+      const currentScreen = new URLSearchParams(location.search).get("screen");
+      if (event === "PASSWORD_RECOVERY") {
+        if (currentScreen === "auth-callback") navigateTo("password-update");
+        return;
+      }
       if (!session) {
+        if (event === "INITIAL_SESSION" && currentScreen === "auth-callback") {
+          setTimeout(() => {
+            if (new URLSearchParams(location.search).get("screen") !== "auth-callback") return;
+            sessionStorage.removeItem("tiketi-oauth-return-screen");
+            sessionStorage.removeItem("tiketi-oauth-return-id");
+            if (sessionStorage.getItem("tiketi-pending-confirmation-contact")) {
+              navigateTo("email-confirmation");
+            } else {
+              navigateTo("login");
+              toast("Lien invalide ou expiré. Connecte-toi ou demande un nouveau lien.");
+            }
+          }, 0);
+        }
         return;
       }
 
@@ -2857,13 +3075,9 @@ async function startSocialSignIn(button) {
   const provider = button.dataset.social === "Google" ? "google" : "facebook";
   button.disabled = true;
   try {
-    const callbackUrl = new URL(location.href);
-    callbackUrl.search = "";
-    callbackUrl.hash = "";
-    callbackUrl.searchParams.set("screen", "auth-callback");
     sessionStorage.setItem("tiketi-oauth-return-screen", authReturnScreen || "profile");
     sessionStorage.setItem("tiketi-oauth-return-id", authReturnId || "");
-    const options = { redirectTo: callbackUrl.toString() };
+    const options = { redirectTo: authRedirectUrl("auth-callback") };
     if (provider === "facebook") options.scopes = "email";
     const result = await checkoutClient().auth.signInWithOAuth({ provider, options });
     if (result.error) throw result.error;
@@ -2888,7 +3102,9 @@ function stopEarningsRealtime() {
 }
 
 async function submitAuthForm(form, isSignup) {
-  const contact = form.elements.namedItem("contact").value.trim();
+  const rawContact = form.elements.namedItem("contact").value.trim();
+  const isEmail = rawContact.includes("@");
+  const contact = isEmail ? rawContact.toLowerCase() : rawContact;
   const password = form.elements.namedItem("password").value;
   const name = isSignup ? form.elements.namedItem("name").value.trim() : "";
   if (isSignup && (!name || password.length < 8)) {
@@ -2896,7 +3112,6 @@ async function submitAuthForm(form, isSignup) {
     return;
   }
 
-  const isEmail = contact.includes("@");
   const credentials = isEmail ? { email: contact, password } : { phone: contact, password };
   try {
     const client = checkoutClient();
@@ -2905,7 +3120,7 @@ async function submitAuthForm(form, isSignup) {
           ...credentials,
           options: {
             data: { full_name: name, name },
-            ...(isEmail ? { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() } : {})
+            ...(isEmail ? { emailRedirectTo: authRedirectUrl("auth-callback") } : {})
           }
         })
       : await client.auth.signInWithPassword(credentials);
@@ -2919,7 +3134,7 @@ async function submitAuthForm(form, isSignup) {
         authReturnScreen = "profile";
         authReturnId = null;
         navigateTo("email-confirmation");
-        toast(credentials.email ? "Un lien de confirmation a été envoyé par e-mail." : "Un code de confirmation a été envoyé par SMS.");
+        toast(credentials.email ? "Vérifie ton e-mail : saisis le code reçu ou ouvre le lien de confirmation." : "Un code de confirmation a été envoyé par SMS.");
       } else {
         toast(isSignup
           ? "Impossible de terminer la création du compte."
@@ -2962,7 +3177,7 @@ async function submitAuthForm(form, isSignup) {
       navigateTo("email-confirmation");
       return;
     }
-    toast(error.message || "Impossible de se connecter à Supabase.");
+    toast(authErrorMessage(error, "Impossible de se connecter à Supabase."));
   }
 }
 
@@ -2980,7 +3195,7 @@ async function resendSignupConfirmation(button) {
       ...(isEmail
         ? {
             email: contact,
-            options: { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() }
+            options: { emailRedirectTo: authRedirectUrl("auth-callback") }
           }
         : { phone: contact })
     };
@@ -2990,7 +3205,7 @@ async function resendSignupConfirmation(button) {
     if (result.error) throw result.error;
     toast(isEmail ? "Lien de confirmation renvoyé par e-mail." : "Code de confirmation renvoyé par SMS.");
   } catch (error) {
-    toast(error.message || "Impossible de renvoyer la confirmation.");
+    toast(authErrorMessage(error, "Impossible de renvoyer la confirmation."));
   } finally {
     button.disabled = false;
   }
@@ -3037,10 +3252,68 @@ async function verifySignupConfirmation(form) {
       navigateTo("profile");
       toast("Coordonnées confirmées.");
     } else {
+      navigateTo("login");
       toast("Coordonnées confirmées. Connectez-vous.");
     }
   } catch (error) {
-    toast(error.message || "Code de confirmation invalide ou expiré.");
+    toast(authErrorMessage(error, "Code de confirmation invalide ou expiré."));
+  }
+}
+
+async function requestPasswordReset(form) {
+  const email = String(form.elements.namedItem("email").value || "").trim().toLowerCase();
+  const button = form.querySelector('button[type="submit"]');
+  if (!email) {
+    toast("Saisis l’adresse e-mail de ton compte.");
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await checkoutClient().auth.resetPasswordForEmail(email, {
+      redirectTo: authRedirectUrl("password-update")
+    });
+    if (result.error) throw result.error;
+    form.reset();
+    toast("Si un compte correspond à cette adresse, un e-mail de réinitialisation a été envoyé.");
+  } catch (error) {
+    toast(authErrorMessage(error, "Impossible d’envoyer le lien de réinitialisation."));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function updateRecoveredPassword(form) {
+  const password = String(form.elements.namedItem("password").value || "");
+  const passwordConfirm = String(form.elements.namedItem("passwordConfirm").value || "");
+  const button = form.querySelector('button[type="submit"]');
+  if (password.length < 8) {
+    toast("Le mot de passe doit contenir au moins 8 caractères.");
+    return;
+  }
+  if (password !== passwordConfirm) {
+    toast("Les deux mots de passe ne correspondent pas.");
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    const client = checkoutClient();
+    const sessionResult = await client.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    if (!sessionResult.data.session) {
+      throw new Error("Ce lien est invalide ou expiré. Demande un nouveau lien de réinitialisation.");
+    }
+    const result = await client.auth.updateUser({ password });
+    if (result.error) throw result.error;
+    currentAuthUser = result.data.user || sessionResult.data.session.user;
+    hasAuthenticatedSession = true;
+    form.reset();
+    navigateTo("profile");
+    toast("Mot de passe mis à jour.");
+  } catch (error) {
+    toast(authErrorMessage(error, "Impossible de mettre à jour le mot de passe."));
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -3127,6 +3400,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.closest("[data-login]")) { navigateTo("login"); return; }
   if (ev.target.closest("[data-signup]")) { navigateTo("signup"); return; }
+  if (ev.target.closest("[data-password-reset]")) { navigateTo("password-reset"); return; }
   if (ev.target.closest("[data-open-admin-payouts]")) {
     navigateTo("admin-payouts");
     return;
@@ -3395,6 +3669,9 @@ document.addEventListener("click", async (ev) => {
     if (createStep > 1) {
       createStep -= 1;
       renderCreateEvent();
+    } else if (isEditingEvent) {
+      resetEventDraft();
+      navigateTo("my-events");
     } else {
       navigateTo(hasAuthenticatedSession ? "profile" : null);
     }
@@ -3405,8 +3682,46 @@ document.addEventListener("click", async (ev) => {
       toast("Complétez le nom, la date, l’heure et le lieu.");
       return;
     }
-    if (createStep === 3 && (!eventDraft.ticketCategories.length || eventDraft.ticketCategories.some((category) => !category.name.trim() || !Number.isInteger(Number(category.price)) || Number(category.price) < 1))) {
+    if (!isEditingEvent && createStep === 3 && (!eventDraft.ticketCategories.length || eventDraft.ticketCategories.some((category) => !category.name.trim() || !Number.isInteger(Number(category.price)) || Number(category.price) < 1))) {
       toast("Chaque catégorie doit avoir un nom et un prix supérieur à 0.");
+      return;
+    }
+    if (isEditingEvent && createStep === 3) {
+      const saveButton = ev.target.closest("[data-create-next]");
+      saveButton.disabled = true;
+      try {
+        const config = window.TIKETI_CONFIG;
+        if (config && config.supabaseUrl && config.supabaseAnonKey && window.supabase) {
+          const client = checkoutClient();
+          const sessionResult = await client.auth.getSession();
+          if (sessionResult.error) throw sessionResult.error;
+          const user = sessionResult.data.session && sessionResult.data.session.user;
+          if (!user) throw new Error("Connectez-vous pour enregistrer les modifications.");
+          await persistEditedEvent(activeCreatedEventId, user.id);
+        } else {
+          const eventIndex = createdEvents.findIndex((event) => String(event.id) === String(activeCreatedEventId));
+          if (eventIndex === -1) throw new Error("Cet événement n’est plus disponible.");
+          createdEvents[eventIndex] = {
+            ...createdEvents[eventIndex],
+            type: selectedEventType,
+            title: eventDraft.title.trim(),
+            date: eventDraft.date,
+            time: eventDraft.time,
+            venue: eventDraft.venue.trim(),
+            description: eventDraft.description.trim(),
+            ticketCurrency: eventDraft.ticketCurrency,
+            coverImagePath: eventDraft.coverImagePath,
+            image: eventDraft.coverImagePreviewUrl,
+            ticketCategories: eventDraft.ticketCategories.map((category) => ({ ...category }))
+          };
+        }
+        resetEventDraft();
+        navigateTo("my-events");
+        toast("Les modifications de l’événement ont été enregistrées.");
+      } catch (error) {
+        saveButton.disabled = false;
+        toast(error.message || "Impossible d’enregistrer les modifications.");
+      }
       return;
     }
     if (createStep === 4) {
@@ -3482,6 +3797,9 @@ document.addEventListener("click", async (ev) => {
         date: eventDraft.date,
         time: eventDraft.time,
         venue: eventDraft.venue.trim(),
+        description: eventDraft.description.trim(),
+        image: eventDraft.coverImagePreviewUrl,
+        coverImagePath: eventDraft.coverImagePath,
         ticketCurrency: eventDraft.ticketCurrency,
         ticketCategories: eventDraft.ticketCategories.map((category) => ({ ...category }))
       };
@@ -3630,6 +3948,17 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.closest("[data-my-events-back]")) {
     navigateTo("profile");
+    return;
+  }
+  const editMyEventButton = ev.target.closest("[data-edit-my-event]");
+  if (editMyEventButton) {
+    const event = createdEvents.find((item) => String(item.id) === editMyEventButton.dataset.editMyEvent);
+    if (!event) {
+      toast("Cet événement n’est plus disponible. Actualisez la page puis réessayez.");
+      return;
+    }
+    beginEditingEvent(event);
+    navigateTo("create-event");
     return;
   }
   if (ev.target.closest("[data-my-events-create]")) {
@@ -3835,6 +4164,16 @@ document.addEventListener("submit", (ev) => {
   if (ev.target.matches("[data-signup-confirmation-form]")) {
     ev.preventDefault();
     verifySignupConfirmation(ev.target);
+    return;
+  }
+  if (ev.target.id === "password-reset-form") {
+    ev.preventDefault();
+    requestPasswordReset(ev.target);
+    return;
+  }
+  if (ev.target.id === "password-update-form") {
+    ev.preventDefault();
+    updateRecoveredPassword(ev.target);
     return;
   }
   if (ev.target.id === "manual-ticket-code-form") {

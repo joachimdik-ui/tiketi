@@ -1,5 +1,7 @@
 -- Seed Tiketi: cinq événements variés pour tester l'exploration, les détails et les billets.
--- À exécuter dans Supabase SQL Editor après les migrations 20261201 à 20261205.
+-- Charger les couvertures dans tiketi-media sous
+-- <organizer_id>/events/<event_id>/cover/<fichier> avant d'exécuter ce seed.
+-- À exécuter dans Supabase SQL Editor après les migrations 20261201 à 20261206.
 -- Les événements sont publiés et visibles dans l'application.
 
 begin;
@@ -9,7 +11,7 @@ begin
   if not exists (
     select 1
     from auth.users
-    where lower(email) = lower('joachindik@gmail.com')
+    where lower(email) = lower('joachimdik@gmail.com')
   ) then
     raise exception 'Compte organisateur introuvable dans Supabase Auth.';
   end if;
@@ -19,11 +21,11 @@ $$;
 with organizer as (
   select id
   from auth.users
-  where lower(email) = lower('joachindik@gmail.com')
+  where lower(email) = lower('joachimdik@gmail.com')
   limit 1
 ),
 seed_events (
-  id, title, event_type, event_date, event_time, venue, description, ticket_currency
+  id, title, event_type, event_date, event_time, venue, description, ticket_currency, cover_file
 ) as (
   values
     (
@@ -34,7 +36,8 @@ seed_events (
       time '18:30',
       'Cercle Élaïs, Kinshasa',
       'Une soirée de jazz et de musique live au cœur de Kinshasa.',
-      'USD'
+      'USD',
+      'kinshasa-jazz-nights.jpg'
     ),
     (
       'e7000000-0000-4000-8000-000000000002'::uuid,
@@ -44,7 +47,8 @@ seed_events (
       time '09:00',
       'Pullman Kinshasa Grand Hotel',
       'Rencontres, conférences et échanges autour de l’innovation numérique.',
-      'USD'
+      'USD',
+      'forum-innovation.jpg'
     ),
     (
       'e7000000-0000-4000-8000-000000000003'::uuid,
@@ -54,7 +58,8 @@ seed_events (
       time '10:00',
       'Showbuzz, Kinshasa',
       'Créateurs, décoration et inspirations pour célébrer les grandes occasions.',
-      'CDF'
+      'CDF',
+      'salon-mariage.jpg'
     ),
     (
       'e7000000-0000-4000-8000-000000000004'::uuid,
@@ -64,7 +69,8 @@ seed_events (
       time '15:00',
       'Stade des Martyrs, Kinshasa',
       'Une grande rencontre de football à vivre dans les tribunes.',
-      'CDF'
+      'CDF',
+      'leopards-aigles.jpg'
     ),
     (
       'e7000000-0000-4000-8000-000000000005'::uuid,
@@ -74,17 +80,19 @@ seed_events (
       time '20:00',
       'Le Capitol, Kinshasa',
       'Une nuit de musique afrobeat, de danse et de performances live.',
-      'USD'
+      'USD',
+      'nuit-afrobeat.jpg'
     )
 )
 insert into public.events (
   id, organizer_id, title, event_type, event_date, event_time,
-  venue, description, ticket_currency, status
+  venue, description, ticket_currency, status, cover_image_path
 )
 select
   seed_events.id, organizer.id, seed_events.title, seed_events.event_type,
   seed_events.event_date, seed_events.event_time, seed_events.venue,
-  seed_events.description, seed_events.ticket_currency, 'published'
+  seed_events.description, seed_events.ticket_currency, 'published',
+  organizer.id::text || '/events/' || seed_events.id::text || '/cover/' || seed_events.cover_file
 from seed_events
 cross join organizer
 on conflict (id) do update set
@@ -97,6 +105,7 @@ on conflict (id) do update set
   description = excluded.description,
   ticket_currency = excluded.ticket_currency,
   status = excluded.status,
+  cover_image_path = excluded.cover_image_path,
   updated_at = now();
 
 with seed_categories (event_id, name, price, stock_limit) as (

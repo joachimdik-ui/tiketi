@@ -41,7 +41,7 @@ body.in-screen .hero,body.in-screen #rails{display:none}
 .result-copy small{display:block;margin-top:5px;color:#77758a;font-size:var(--text-xs)}
 .result-rating{margin-top:7px;color:#77758a;font-size:var(--text-xs)}
 .result-rating b{color:#ef9c18}
-.result-price{align-self:center;color:#0251B0;font:700 var(--text-sm) "Ubuntu",sans-serif;white-space:nowrap}
+.result-price{align-self:center;white-space:nowrap}
 .screen-empty{text-align:center;background:#fff;padding:28px 14px;border-radius:12px;color:#77758a;font-size:var(--text-sm)}
 .event-cover{height:218px;margin:-10px -16px 0;position:relative;overflow:hidden;background:var(--event-gradient);background-size:cover;background-position:center;color:#fff}
 .event-cover-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -502,6 +502,11 @@ body.qr-screen .tabbar{display:none}
 .my-event-categories li{display:flex;justify-content:space-between;gap:10px;color:#77758a;font-size:var(--text-xs)}
 .my-event-categories strong{color:#253248}
 .my-events-empty{padding:24px 16px;text-align:center}
+.my-events-feedback{padding:24px 12px;text-align:center;color:var(--screen-muted);font-size:var(--text-sm)}
+.my-events-error{color:var(--err,#ff6b5e)}
+.my-event-actions{display:flex;justify-content:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--screen-line)}
+.my-event-edit{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border:1px solid var(--screen-line);border-radius:10px;background:var(--screen-raised);color:var(--screen-text);font:700 var(--text-xs) "Roboto",sans-serif;cursor:pointer}
+.my-event-edit .ic{width:18px;height:18px}
 .my-events-create{width:100%;height:44px;margin-top:13px;border:0;border-radius:9px;background:#0251B0;color:#fff;font:700 var(--text-sm) "Ubuntu",sans-serif;cursor:pointer}
 .my-invitations-page{max-width:440px;margin:0 auto;color:#172033}
 .my-invitations-toolbar{display:flex;align-items:center;gap:10px;margin:3px 0 16px}
@@ -593,7 +598,7 @@ body.in-screen .tab.active{color:#fff}
 .screen-search input,.signup-field input,.create-field input,.create-field textarea,.create-field select,.invite-field input,.invite-field textarea,.guest-form input,.settings-select{color:var(--screen-text)}
 .screen-search input::placeholder,.signup-field input::placeholder,.create-field input::placeholder,.create-field textarea::placeholder,.invite-field input::placeholder,.invite-field textarea::placeholder,.guest-form input::placeholder{color:#858397}
 .screen-search .ic,.result-copy small,.result-rating,.screen-empty,.event-rating,.event-fact,.event-section p,.signup-field,.signup-toggle,.signup-login,.profile-menu-row,.profile-menu-label small,.create-field,.create-notice,.create-summary p,.invite-field,.invite-card-place,.guest-tab,.guest-count,.guest-info small,.guest-empty,.send-intro p,.send-channel-count,.tracking-ring-inner span,.tracking-note,.notification-copy p,.notification-copy small,.notification-empty,.settings-heading,.settings-label small,.about-card p,.about-card li,.support-intro,.support-option-copy small,.my-event-card p,.my-events-empty p,.my-event-meta,.my-event-categories li,.my-invitation-meta,.my-invitation-card p,.my-invitations-empty p,.tickets-heading,.wallet-ticket-meta,.ticket-number,.ticket-detail-meta,.ticket-detail-info{color:var(--screen-muted)}
-.screen-cancel,.result-price,.event-fact .fact-icon,.verified,.profile-card-heading button,.profile-menu-icon,.create-ticket-add,.ticket-option strong,.invite-editor h2,.guest-tab.active,.send-channel-icon,.notifications-read-all,.notification-icon,.settings-icon,.support-option-action,.ticket-detail-info strong{color:var(--brand-2)}
+.screen-cancel,.event-fact .fact-icon,.verified,.profile-card-heading button,.profile-menu-icon,.create-ticket-add,.ticket-option strong,.invite-editor h2,.guest-tab.active,.send-channel-icon,.notifications-read-all,.notification-icon,.settings-icon,.support-option-action,.ticket-detail-info strong{color:var(--brand-2)}
 .create-ticket-remove{color:var(--screen-muted);border-color:var(--screen-line)}
 .event-facts,.guest-tabs,.settings-row,.send-channel,.wallet-ticket-footer,.ticket-number{border-color:var(--screen-line)}
 .event-heading h1,.event-section h2,.create-toolbar h1,.create-event h2,.invite-toolbar h1,.invite-editor h2,.guest-toolbar h1,.send-toolbar h1,.tracking-toolbar h1,.notifications-toolbar h1,.settings-toolbar h1,.about-toolbar h1,.about-card h2,.about-card h3,.support-toolbar h1,.my-events-toolbar h1,.my-event-card h2,.my-events-empty h2,.my-invitations-toolbar h1,.my-invitation-card h2,.my-invitations-empty h2,.tickets-toolbar h1,.ticket-detail-toolbar h1,.signup-screen h1,.profile-card-heading,.profile-ticket-total,.ticket-detail-card h2{color:var(--screen-text)}
