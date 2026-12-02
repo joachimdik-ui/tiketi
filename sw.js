@@ -1,4 +1,4 @@
-const CACHE_NAME = "tiketi-mobile-v8";
+const CACHE_NAME = "tiketi-mobile-v9";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,8 @@ const CORE_ASSETS = [
   "./app.js",
   "./assets/js/config.js",
   "./manifest.webmanifest",
+  "./assets/icons/ticket-logo.png",
+  "./assets/icons/ticket-logo-maskable.png",
   "./assets/logo-tiketi.png",
   "./assets/logo-tiketi-white.png"
 ];
