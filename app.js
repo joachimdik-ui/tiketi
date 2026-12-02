@@ -1,5 +1,8 @@
 // Tiketi - accueil
 const CATS = ["Tous", "Concerts", "Mariages", "Conférences", "Sport", "Soirées"];
+const MEDIA_BUCKET = "tiketi-media";
+const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif", "image/heic", "image/heif"]);
 const EV = [
   { id: 1, t: "Grand Concert Fally Ipupa", c: "Concerts", d: "Sam. 20 déc. 2026 à 19h", l: "Stade des Martyrs", p: 15, g: "linear-gradient(160deg,#0251B0,#D1FF42 60%,#06284d)", image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1200&auto=format&fit=crop&q=80" },
   { id: 2, t: "Concert Gospel", c: "Concerts", d: "Dim. 21 déc. 2026 à 17h", l: "Palais du Peuple", p: 10, g: "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)", image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?w=1200&auto=format&fit=crop&q=80" },
@@ -11,7 +14,7 @@ const EV = [
 ];
 let FEAT = EV.slice(0, 3);
 let cat = "Tous", hi = 0;
-let searchCategory = "Tous", searchText = "Concert", selectedTicket = "standard", hasAuthenticatedSession = false;
+let searchCategory = "Tous", searchText = "", selectedTicket = "standard", hasAuthenticatedSession = false;
 let checkoutState = {
   eventId: null,
   categoryId: null,
@@ -66,14 +69,38 @@ const EVENT_TYPE_ICONS = {
 };
 const eventDraft = {
   title: "", date: "", time: "", venue: "", description: "",
+  coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null,
+  invitationImageFile: null, invitationImagePreviewUrl: "", invitationImagePath: null, invitationImageChanged: false,
   ticketCurrency: "USD",
   ticketCategories: [{ name: "Standard", price: "15" }, { name: "VIP", price: "45" }]
 };
 const createdEvents = [];
 let nextCreatedEventId = 1, activeCreatedEventId = null;
+let currentAuthUser = null, currentProfileData = null;
+let profileLoadedForUser = null, profileLoadingForUser = null;
+function releaseDraftImagePreview(kind) {
+  const previewKey = `${kind}ImagePreviewUrl`;
+  const previewUrl = eventDraft[previewKey];
+  if (typeof previewUrl === "string" && previewUrl.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+  eventDraft[previewKey] = "";
+}
+function setDraftImage(kind, file) {
+  releaseDraftImagePreview(kind);
+  eventDraft[`${kind}ImageFile`] = file || null;
+  eventDraft[`${kind}ImagePreviewUrl`] = file ? URL.createObjectURL(file) : "";
+  if (kind === "cover") eventDraft.coverImagePath = null;
+  if (kind === "invitation") {
+    eventDraft.invitationImagePath = null;
+    eventDraft.invitationImageChanged = true;
+  }
+}
 function resetEventDraft() {
+  releaseDraftImagePreview("cover");
+  releaseDraftImagePreview("invitation");
   Object.assign(eventDraft, {
     title: "", date: "", time: "", venue: "", description: "",
+    coverImageFile: null, coverImagePreviewUrl: "", coverImagePath: null,
+    invitationImageFile: null, invitationImagePreviewUrl: "", invitationImagePath: null, invitationImageChanged: false,
     ticketCurrency: "USD",
     ticketCategories: [{ name: "Standard", price: "15" }, { name: "VIP", price: "45" }]
   });
@@ -138,7 +165,9 @@ function hero(i) {
   const bg = $("#hero-bg");
   bg.classList.add("out");
   setTimeout(() => {
-    bg.style.background = e.g;
+    bg.style.background = e.image
+      ? `linear-gradient(180deg,rgba(8,6,20,.08),rgba(8,6,20,.58)),url("${e.image.replace(/"/g, "%22")}") center/cover`
+      : e.g;
     $("#h-badge").textContent = i === 0 ? "À la une" : e.c;
     $("#h-titre").textContent = e.t;
     $("#h-meta").textContent = e.d + " — " + e.l;
@@ -149,7 +178,7 @@ function hero(i) {
   hi = i;
 }
 
-const poster = (e) => `<a class="poster" href="evenement.html?id=${e.id}" style="background:${e.g}"><div class="t"><div class="k">${e.c}</div><div class="n">${e.t}</div><div class="d">${e.d.split(" à ")[0]}</div></div></a>`;
+const poster = (e) => `<a class="poster" href="evenement.html?id=${e.id}" style="background:${e.g};${e.image ? `background-image:linear-gradient(180deg,transparent 40%,rgba(8,6,20,.9)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><div class="t"><div class="k">${e.c}</div><div class="n">${e.t}</div><div class="d">${e.d.split(" à ")[0]}</div></div></a>`;
 
 function rails() {
   const l = cat === "Tous" ? EV : EV.filter((e) => e.c === cat);
@@ -158,7 +187,7 @@ function rails() {
   $("#rails").innerHTML =
     `<section class="rail">${head("Top 10 à Kinshasa")}<div class="track">${l.slice(0, 10).map((e, i) => `<div class="item"><span class="rank">${i + 1}</span>${poster(e)}</div>`).join("")}</div></section>` +
     `<section class="rail">${head("Populaires en ce moment")}<div class="track">${l.map(poster).join("")}</div></section>` +
-    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g}"><span class="pill">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
+    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g};${e.image ? `background-image:url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span class="pill">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
 }
 
 const screenView = $("#screen-view");
@@ -175,7 +204,7 @@ function renderSearchResults() {
   });
   $("#search-results").innerHTML = results.length
     ? results.map((e) => `<a class="search-result" href="evenement.html?id=${e.id}">
-        <div class="result-art" style="--event-gradient:${e.g}"><span>♫</span></div>
+        <div class="result-art" style="--event-gradient:${e.g};${e.image ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span>♫</span></div>
         <div class="result-copy"><strong>${escapeHTML(e.t)}</strong><small>${escapeHTML(e.d)}<br>${escapeHTML(e.l)}</small>
           <div class="result-rating">${Number.isFinite(Number(e.id)) ? `<b>★</b> ${ratings[Number(e.id) - 1] || "—"} <span>(${Math.round(120 + Number(e.id) * 83)} avis)</span>` : "Événement publié"}</div>
         </div><span class="result-price">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span>
@@ -184,13 +213,14 @@ function renderSearchResults() {
 }
 
 function renderSearch() {
+  searchText = "";
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "explorer.html"));
   screenView.innerHTML = `<div class="screen-toolbar">
       <button class="screen-back" type="button" data-go-home aria-label="Retour à l’accueil">‹</button>
       <label class="screen-search"><svg class="ic"><use href="#i-search"/></svg>
-        <input id="search-query" type="search" value="${escapeHTML(searchText)}" placeholder="Concert, artiste, lieu..." aria-label="Rechercher un événement">
+        <input id="search-query" type="search" name="tiketi-event-search" value="" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Concert, artiste, lieu..." aria-label="Rechercher un événement">
       </label>
       <button class="screen-cancel" type="button" data-go-home>Annuler</button>
     </div>
@@ -217,6 +247,7 @@ function renderEvent(id) {
       ];
   selectedTicket = categories[0].key;
   screenView.innerHTML = `<div class="event-cover" style="--event-gradient:${e.g}">
+      ${e.image ? `<img class="event-cover-image" src="${escapeHTML(e.image)}" alt="Affiche de ${escapeHTML(e.t)}">` : ""}
       <div class="cover-actions">
         <button class="cover-control" type="button" data-go-search aria-label="Retour">‹</button>
         <button class="cover-control" type="button" data-share aria-label="Partager l’événement"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4"/><path d="m8.7 13.5 6.6 4"/></svg></button>
@@ -246,10 +277,18 @@ async function loadPublishedEvents() {
   if (!config || !config.supabaseUrl || !config.supabaseAnonKey) return;
   try {
     const client = checkoutClient();
-    const { data, error } = await client.from("events")
-      .select("id,title,event_type,event_date,event_time,venue,ticket_currency,event_ticket_categories(id,name,price)")
+    let response = await client.from("events")
+      .select("id,title,event_type,event_date,event_time,venue,ticket_currency,cover_image_path,invitation_image_path,event_ticket_categories(id,name,price)")
       .eq("status", "published")
       .order("event_date", { ascending: true });
+    if (response.error && ["42703", "PGRST204"].includes(response.error.code)) {
+      console.warn("Les colonnes d’images Tiketi ne sont pas encore installées. Exécutez la migration 20261206000000_media_profiles.sql.");
+      response = await client.from("events")
+        .select("id,title,event_type,event_date,event_time,venue,ticket_currency,event_ticket_categories(id,name,price)")
+        .eq("status", "published")
+        .order("event_date", { ascending: true });
+    }
+    const { data, error } = response;
     if (error) throw new Error(error.message || "Impossible de charger les événements.");
     if (!Array.isArray(data)) throw new Error("Réponse invalide lors du chargement des événements.");
 
@@ -277,7 +316,9 @@ async function loadPublishedEvents() {
         ticketCurrency: row.ticket_currency,
         ticketCategories,
         g: gradients[index % gradients.length],
-        image: ""
+        image: mediaPublicUrl(row.cover_image_path),
+        coverImagePath: row.cover_image_path || null,
+        invitationImagePath: row.invitation_image_path || null
       };
     });
     EV.splice(0, EV.length, ...events);
@@ -602,12 +643,15 @@ function startCheckoutCountdown(expiresAt) {
 
 function renderAuth(mode) {
   const isSignup = mode === "signup";
+  const pendingContact = !isSignup ? sessionStorage.getItem("tiketi-pending-confirmation-contact") : null;
+  const pendingKind = !isSignup ? sessionStorage.getItem("tiketi-pending-confirmation-kind") : null;
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
   screenView.innerHTML = `<section class="signup-screen">
       <div class="signup-logo"><img class="signup-logo-image" src="assets/logo-tiketi-white.png" alt="Tiketi"></div>
       <h1>${isSignup ? "Créez votre compte" : "Connectez-vous"}</h1>
+      ${pendingContact ? `<div class="auth-confirmation-note"><p>${pendingKind === "phone" ? "Saisissez le code reçu par SMS au" : "Confirmez votre adresse avec le lien envoyé à"} <strong>${escapeHTML(pendingContact)}</strong>.</p>${pendingKind === "phone" ? `<form class="signup-form" data-signup-confirmation-form><label class="signup-field"><input name="token" inputmode="numeric" autocomplete="one-time-code" placeholder="Code de confirmation" required></label><button class="signup-submit" type="submit">Confirmer</button></form>` : ""}<button type="button" data-resend-confirmation>${pendingKind === "phone" ? "Renvoyer le code" : "Renvoyer le lien"}</button></div>` : ""}
       <form class="signup-form" id="${isSignup ? "signup-form" : "login-form"}">
         ${isSignup ? '<label class="signup-field"><input name="name" type="text" placeholder="Nom complet" autocomplete="name" required></label>' : ""}
         <label class="signup-field"><input name="contact" type="text" placeholder="Email ou téléphone" autocomplete="${isSignup ? "email" : "username"}" required></label>
@@ -624,15 +668,23 @@ function renderAuth(mode) {
 function renderSignup() { renderAuth("signup"); }
 function renderLogin() { renderAuth("login"); }
 
-function renderProfile() {
-  document.body.classList.add("in-screen");
-  screenView.hidden = false;
-  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
-  const name = "Mon compte";
-  const contact = "";
+function renderProfileContent(user, profile) {
+  const metadata = user && user.user_metadata ? user.user_metadata : {};
+  const metadataName = metadata.full_name || metadata.name || "";
+  const storedName = profile && typeof profile.display_name === "string" ? profile.display_name.trim() : "";
+  const name = metadataName || (storedName && storedName !== "Utilisateur" ? storedName : "")
+    || (user && (user.email || user.phone)) || "Mon compte";
+  const contact = user ? user.email || user.phone || "" : "";
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+  const avatarUrl = profile && profile.avatar_image_path
+    ? mediaPublicUrl(profile.avatar_image_path)
+    : metadata.avatar_url || metadata.picture || "";
   screenView.innerHTML = `<section class="profile-cover">
-      <div class="profile-avatar" aria-hidden="true">${escapeHTML(initials)}</div>
+      <button class="profile-avatar" type="button" data-pick-profile-avatar aria-label="Modifier la photo de profil">
+        ${avatarUrl ? `<img src="${escapeHTML(avatarUrl)}" alt="">` : `<span>${escapeHTML(initials)}</span>`}
+        <span class="profile-avatar-edit">Modifier la photo</span>
+      </button>
+      ${user ? '<input class="media-file-hidden" id="profile-avatar-file" type="file" data-profile-avatar-file accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/heic,image/heif">' : ""}
       <h1>${escapeHTML(name)}</h1>
       ${contact ? `<p>${escapeHTML(contact)}</p>` : ""}
     </section>
@@ -648,6 +700,65 @@ function renderProfile() {
       </section>
     </div>`;
   loadAdminPayoutsEntry();
+}
+
+async function renderProfile() {
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "compte.html"));
+  const user = currentAuthUser;
+  const metadataName = user && user.user_metadata
+    ? String(user.user_metadata.full_name || user.user_metadata.name || "").trim()
+    : "";
+  renderProfileContent(user, currentProfileData);
+  if (!user || profileLoadedForUser === user.id || profileLoadingForUser === user.id) return;
+
+  profileLoadingForUser = user.id;
+  try {
+    let result = await checkoutClient().from("profiles")
+      .select("user_id,display_name,avatar_image_path")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (result.error && ["42703", "PGRST204"].includes(result.error.code)) {
+      result = await checkoutClient().from("profiles")
+        .select("user_id,display_name")
+        .eq("user_id", user.id)
+        .maybeSingle();
+    }
+    if (result.error) throw result.error;
+    if (!currentAuthUser || currentAuthUser.id !== user.id) return;
+    currentProfileData = result.data || {};
+    if ((!currentProfileData.display_name || currentProfileData.display_name === "Utilisateur") && metadataName) {
+      await saveProfileName(user, metadataName);
+    }
+    profileLoadedForUser = user.id;
+    renderProfileContent(user, currentProfileData);
+  } catch (error) {
+    console.error("Chargement du profil Tiketi impossible.", error);
+    toast(error.message || "Impossible de charger votre profil.");
+  } finally {
+    if (profileLoadingForUser === user.id) profileLoadingForUser = null;
+  }
+}
+
+async function saveProfileAvatar(file) {
+  const user = currentAuthUser;
+  if (!user) throw new Error("Connectez-vous pour modifier votre photo de profil.");
+  validateImageFile(file);
+  const oldPath = currentProfileData && currentProfileData.avatar_image_path;
+  const path = await uploadMediaFile(file, user.id, ["profile", "avatar"]);
+  const result = await checkoutClient().from("profiles").upsert({
+    user_id: user.id,
+    display_name: String(user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name) || currentProfileData && currentProfileData.display_name || ""),
+    avatar_image_path: path
+  }, { onConflict: "user_id" });
+  if (result.error) throw result.error;
+  currentProfileData = { ...(currentProfileData || {}), avatar_image_path: path };
+  profileLoadedForUser = user.id;
+  if (oldPath && oldPath !== path) {
+    const cleanup = await checkoutClient().storage.from(MEDIA_BUCKET).remove([oldPath]);
+    if (cleanup.error) console.warn("L’ancienne photo de profil n’a pas pu être supprimée.", cleanup.error);
+  }
 }
 
 async function loadAdminPayoutsEntry() {
@@ -864,6 +975,11 @@ function renderCreateEvent() {
         </div>
         <label class="create-field">Lieu<input data-event-field="venue" type="text" value="${escapeHTML(eventDraft.venue)}" placeholder="Adresse ou salle" required></label>
         <label class="create-field">Description<textarea data-event-field="description" placeholder="Présentez votre événement">${escapeHTML(eventDraft.description)}</textarea></label>
+        <label class="create-field">Image de couverture (facultatif)
+          <input data-media-upload="cover" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/heic,image/heif">
+          <small>Choisissez une image sur votre téléphone ou ordinateur (8 Mo maximum).</small>
+        </label>
+        ${eventDraft.coverImagePreviewUrl ? `<div class="media-preview"><img src="${escapeHTML(eventDraft.coverImagePreviewUrl)}" alt="Aperçu de l’image de couverture"><button class="media-remove" type="button" data-remove-media="cover">Retirer l’image</button></div>` : ""}
       </div>`;
   } else if (createStep === 3) {
     content = `<h2>Catégories de billets</h2>
@@ -893,6 +1009,7 @@ function renderCreateEvent() {
         <p>Événement : <strong>${escapeHTML(eventDraft.title)}</strong></p>
         <p>Date : <strong>${escapeHTML(eventDraft.date)} à ${escapeHTML(eventDraft.time)}</strong></p>
         <p>Lieu : <strong>${escapeHTML(eventDraft.venue)}</strong></p>
+        ${eventDraft.coverImagePreviewUrl ? `<div class="media-preview"><img src="${escapeHTML(eventDraft.coverImagePreviewUrl)}" alt="Aperçu de l’image de couverture"></div>` : ""}
         <p>Catégories de billets :</p>
         <ul class="create-summary-list">${eventDraft.ticketCategories.map((category) => `<li><span>${escapeHTML(category.name)}</span><strong>${formatTicketPrice(category.price)}</strong></li>`).join("")}</ul>
         ${eventDraft.description ? `<p>${escapeHTML(eventDraft.description)}</p>` : ""}
@@ -916,12 +1033,15 @@ function renderInviteDesign() {
   const date = eventDraft.date || "Samedi 20 décembre 2026";
   const time = eventDraft.time || "16h00";
   const venue = eventDraft.venue || "Salle des Fêtes, Kinshasa";
+  const inviteImageUrl = eventDraft.invitationImagePreviewUrl
+    || (!eventDraft.invitationImageChanged && eventDraft.invitationImagePath ? mediaPublicUrl(eventDraft.invitationImagePath) : "");
   const accessCodeMarkup = generatedEventScanCodeId === activeCreatedEventId
     ? `<section class="scan-generated-code" role="status"><strong>Code d’accès de l’équipe d’accueil</strong><code>${escapeHTML(generatedEventScanCode)}</code><p>Partagez ce code uniquement avec les membres de l’équipe. Il expirera dans 7 jours.</p><button class="scan-access-secondary" type="button" data-manage-scan="${escapeHTML(activeCreatedEventId)}">Gérer l’équipe</button></section>`
     : "";
   screenView.innerHTML = `<section class="invite-design">
       <div class="invite-toolbar"><button class="create-back" type="button" data-invite-back aria-label="Retour">‹</button><h1>Personnaliser votre invitation</h1></div>
       <article class="invite-card" id="invite-card" style="--invite-a:${colors[0]};--invite-b:${colors[1]}">
+        ${inviteImageUrl ? `<img class="invite-card-photo" src="${escapeHTML(inviteImageUrl)}" alt="">` : ""}
         <div class="invite-ornament">✿　❀　✿</div>
         <div class="invite-rings" aria-hidden="true">◎</div>
         <div class="invite-card-label">Vous êtes invités</div>
@@ -936,6 +1056,11 @@ function renderInviteDesign() {
         <div class="invite-palette" aria-label="Couleur de l’invitation">
           ${Object.entries(INVITE_PALETTES).map(([name, palette]) => `<button class="invite-color ${name === invitePalette ? "selected" : ""}" type="button" data-invite-color="${name}" aria-label="Couleur ${name}" aria-pressed="${name === invitePalette}" style="--swatch:${palette[0]}"></button>`).join("")}
         </div>
+        <label class="invite-field">Photo de l’invitation (facultatif)
+          <input data-media-upload="invitation" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/heic,image/heif">
+          <small>Choisissez une image sur votre téléphone ou ordinateur (8 Mo maximum).</small>
+        </label>
+        ${inviteImageUrl ? `<div class="media-preview"><img src="${escapeHTML(inviteImageUrl)}" alt="Aperçu de la photo d’invitation"><button class="media-remove" type="button" data-remove-media="invitation">Retirer l’image</button></div>` : ""}
         <label class="invite-field">Noms à afficher<input data-invite-field="names" type="text" value="${escapeHTML(inviteNames)}"></label>
         <label class="invite-field">Message<textarea data-invite-field="message">${escapeHTML(inviteMessage)}</textarea></label>
         <p class="create-notice" data-preview-message>${escapeHTML(inviteMessage)}</p>
@@ -2557,18 +2682,102 @@ function checkoutClient() {
   return appSupabaseClientInstance;
 }
 
+function mediaPublicUrl(path) {
+  if (!path) return "";
+  const result = checkoutClient().storage.from(MEDIA_BUCKET).getPublicUrl(path);
+  return result.data && result.data.publicUrl ? result.data.publicUrl : "";
+}
+
+function validateImageFile(file) {
+  if (!file) return;
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    throw new Error("Choisissez une image JPEG, PNG, WebP, AVIF ou GIF.");
+  }
+  if (file.size > MAX_MEDIA_BYTES) {
+    throw new Error("L’image ne doit pas dépasser 8 Mo.");
+  }
+}
+
+async function uploadMediaFile(file, userId, pathParts) {
+  validateImageFile(file);
+  if (!userId) throw new Error("Connectez-vous pour enregistrer une image.");
+  const extension = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/avif": "avif",
+    "image/gif": "gif",
+    "image/heic": "heic",
+    "image/heif": "heif"
+  }[file.type];
+  if (!extension) throw new Error("Format d’image non pris en charge.");
+  const path = [userId, ...pathParts, `${Date.now()}-${crypto.randomUUID()}.${extension}`].join("/");
+  const result = await checkoutClient().storage.from(MEDIA_BUCKET).upload(path, file, {
+    cacheControl: "31536000",
+    contentType: file.type,
+    upsert: false
+  });
+  if (result.error) throw result.error;
+  return path;
+}
+
+async function persistEventMedia(eventId, userId) {
+  const client = checkoutClient();
+  const values = {};
+  if (eventDraft.coverImageFile) {
+    eventDraft.coverImagePath = await uploadMediaFile(eventDraft.coverImageFile, userId, ["events", eventId, "cover"]);
+    eventDraft.coverImageFile = null;
+  }
+  if (eventDraft.coverImagePath) values.cover_image_path = eventDraft.coverImagePath;
+  if (eventDraft.invitationImageFile) {
+    eventDraft.invitationImagePath = await uploadMediaFile(eventDraft.invitationImageFile, userId, ["events", eventId, "invitation"]);
+    eventDraft.invitationImageFile = null;
+  }
+  if (eventDraft.invitationImageChanged) {
+    values.invitation_image_path = eventDraft.invitationImagePath;
+  }
+  if (!Object.keys(values).length) return;
+  const result = await client.from("events").update(values).eq("id", eventId).eq("organizer_id", userId).select("id").maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data) throw new Error("L’événement n’a pas été trouvé ou vous n’êtes pas son organisateur.");
+  eventDraft.invitationImageChanged = false;
+}
+
+async function saveProfileName(user, name) {
+  const client = checkoutClient();
+  const metadataResult = await client.auth.updateUser({ data: { full_name: name, name } });
+  if (metadataResult.error) throw metadataResult.error;
+  const profileResult = await client.from("profiles").upsert({
+    user_id: user.id,
+    display_name: name
+  }, { onConflict: "user_id" });
+  if (profileResult.error) throw profileResult.error;
+  currentAuthUser = metadataResult.data.user || { ...user, user_metadata: { ...user.user_metadata, full_name: name } };
+  currentProfileData = { ...(currentProfileData || {}), display_name: name };
+  profileLoadedForUser = user.id;
+}
+
 function initializeAuthSession() {
   const config = window.TIKETI_CONFIG;
   if (!config || !config.supabaseUrl || !config.supabaseAnonKey || !window.supabase) return;
   try {
     checkoutClient().auth.onAuthStateChange((event, session) => {
       hasAuthenticatedSession = Boolean(session);
-      if (!session) return;
+      const nextUser = session ? session.user : null;
+      if ((currentAuthUser && currentAuthUser.id) !== (nextUser && nextUser.id)) {
+        currentProfileData = null;
+        profileLoadedForUser = null;
+        profileLoadingForUser = null;
+      }
+      currentAuthUser = nextUser;
+      if (!session) {
+        return;
+      }
 
       setTimeout(() => {
         const currentScreen = new URLSearchParams(location.search).get("screen");
         const pendingScreen = sessionStorage.getItem("tiketi-oauth-return-screen");
-        if (currentScreen === "auth-callback" && pendingScreen) {
+        if (currentScreen === "auth-callback") {
           const pendingId = sessionStorage.getItem("tiketi-oauth-return-id");
           sessionStorage.removeItem("tiketi-oauth-return-screen");
           sessionStorage.removeItem("tiketi-oauth-return-id");
@@ -2635,16 +2844,25 @@ async function submitAuthForm(form, isSignup) {
       ? { email: contact, password }
       : { phone: contact, password };
     const result = isSignup
-      ? await client.auth.signUp({ ...credentials, options: { data: { full_name: name } } })
+      ? await client.auth.signUp({
+          ...credentials,
+          options: {
+            data: { full_name: name, name },
+            emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString()
+          }
+        })
       : await client.auth.signInWithPassword(credentials);
     if (result.error) throw result.error;
     if (!result.data.session) {
       if (isSignup && result.data.user) {
         hasAuthenticatedSession = false;
+        currentAuthUser = result.data.user;
+        sessionStorage.setItem("tiketi-pending-confirmation-contact", contact);
+        sessionStorage.setItem("tiketi-pending-confirmation-kind", credentials.email ? "email" : "phone");
         authReturnScreen = "profile";
         authReturnId = null;
-        navigateTo(null);
-        toast("Compte créé. Confirmez vos coordonnées, puis connectez-vous.");
+        navigateTo("login");
+        toast(credentials.email ? "Compte créé. Consultez votre boîte mail et vos courriers indésirables." : "Compte créé. Saisissez le code reçu par SMS.");
       } else {
         toast(isSignup
           ? "Impossible de terminer la création du compte."
@@ -2654,14 +2872,103 @@ async function submitAuthForm(form, isSignup) {
     }
 
     hasAuthenticatedSession = true;
+    currentAuthUser = result.data.user || result.data.session.user;
+    const accountName = String(currentAuthUser.user_metadata && (currentAuthUser.user_metadata.full_name || currentAuthUser.user_metadata.name) || name || "").trim();
+    let profileSyncError = null;
+    if (isSignup && accountName) {
+      try {
+        await saveProfileName(currentAuthUser, accountName);
+      } catch (error) {
+        profileSyncError = error;
+        console.error("Le compte est connecté, mais le nom du profil n’a pas pu être synchronisé.", error);
+      }
+    }
+    sessionStorage.removeItem("tiketi-pending-confirmation-contact");
+    sessionStorage.removeItem("tiketi-pending-confirmation-kind");
     const nextScreen = authReturnScreen;
     const nextId = authReturnId;
     authReturnScreen = "profile";
     authReturnId = null;
     navigateTo(nextScreen, nextId);
-    toast(isSignup ? "Compte créé et connecté." : "Connexion effectuée.");
+    toast(profileSyncError
+      ? `Connexion effectuée, mais le profil n’a pas pu être synchronisé : ${profileSyncError.message}`
+      : isSignup ? "Compte créé et connecté." : "Connexion effectuée.");
   } catch (error) {
     toast(error.message || "Impossible de se connecter à Supabase.");
+  }
+}
+
+async function resendSignupConfirmation(button) {
+  const contact = sessionStorage.getItem("tiketi-pending-confirmation-contact");
+  if (!contact) {
+    toast("Aucune confirmation en attente.");
+    return;
+  }
+  button.disabled = true;
+  try {
+    const isEmail = contact.includes("@");
+    const request = {
+      type: "signup",
+      ...(isEmail ? { email: contact } : { phone: contact })
+    };
+    if (isEmail) request.options = { emailRedirectTo: new URL("index.html?screen=auth-callback", location.href).toString() };
+    const result = await checkoutClient().auth.resend({
+      ...request
+    });
+    if (result.error) throw result.error;
+    toast(isEmail ? "Lien renvoyé. Vérifiez aussi les courriers indésirables." : "Code renvoyé par SMS.");
+  } catch (error) {
+    toast(error.message || "Impossible de renvoyer la confirmation.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function verifySignupConfirmation(form) {
+  const contact = sessionStorage.getItem("tiketi-pending-confirmation-contact");
+  const token = String(form.elements.namedItem("token").value || "").trim();
+  if (!contact || !token) {
+    toast("Saisissez le code de confirmation reçu.");
+    return;
+  }
+  const kind = sessionStorage.getItem("tiketi-pending-confirmation-kind");
+  try {
+    const result = await checkoutClient().auth.verifyOtp({
+      ...(kind === "phone" ? { phone: contact } : { email: contact }),
+      token,
+      type: "signup"
+    });
+    if (result.error) throw result.error;
+    sessionStorage.removeItem("tiketi-pending-confirmation-contact");
+    sessionStorage.removeItem("tiketi-pending-confirmation-kind");
+    const user = result.data.user || result.data.session && result.data.session.user;
+    if (user) {
+      currentAuthUser = user;
+      hasAuthenticatedSession = Boolean(result.data.session);
+      const name = String(user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name) || "").trim();
+      if (name) {
+        try {
+          await saveProfileName(user, name);
+        } catch (error) {
+          console.error("Le nom du profil n’a pas pu être synchronisé après confirmation.", error);
+          if (result.data.session) {
+            navigateTo("profile");
+            toast(`Coordonnées confirmées, mais le profil n’a pas pu être synchronisé : ${error.message}`);
+            return;
+          }
+          toast(`Coordonnées confirmées, mais le profil n’a pas pu être synchronisé : ${error.message}`);
+          return;
+        }
+      }
+    }
+    if (result.data.session) {
+      navigateTo("profile");
+      toast("Coordonnées confirmées.");
+    } else {
+      toast("Coordonnées confirmées. Connectez-vous.");
+    }
+  } catch (error) {
+    toast(error.message || "Code de confirmation invalide ou expiré.");
   }
 }
 
@@ -2692,6 +2999,23 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.closest("[data-go-home]")) { navigateTo(null); return; }
   if (ev.target.closest("[data-go-search]")) { navigateTo("search"); return; }
+  if (ev.target.closest("[data-resend-confirmation]")) {
+    await resendSignupConfirmation(ev.target.closest("[data-resend-confirmation]"));
+    return;
+  }
+  if (ev.target.closest("[data-pick-profile-avatar]")) {
+    const avatarInput = screenView.querySelector("#profile-avatar-file");
+    if (avatarInput) avatarInput.click();
+    return;
+  }
+  const removeMediaButton = ev.target.closest("[data-remove-media]");
+  if (removeMediaButton) {
+    const kind = removeMediaButton.dataset.removeMedia;
+    setDraftImage(kind, null);
+    if (kind === "cover") renderCreateEvent();
+    else renderInviteDesign();
+    return;
+  }
   if (ev.target.closest("[data-toggle-password]")) {
     const button = ev.target.closest("[data-toggle-password]");
     const input = button.closest(".signup-field").querySelector("input");
@@ -2994,8 +3318,21 @@ document.addEventListener("click", async (ev) => {
       const config = window.TIKETI_CONFIG;
       if (config && config.supabaseUrl && config.supabaseAnonKey && window.supabase) {
         if (typeof activeCreatedEventId === "string") {
+          const client = checkoutClient();
+          const sessionResult = await client.auth.getSession();
+          if (sessionResult.error) {
+            toast(sessionResult.error.message || "Impossible de vérifier votre session.");
+            return;
+          }
+          if (sessionResult.data.session) {
+            try {
+              await persistEventMedia(activeCreatedEventId, sessionResult.data.session.user.id);
+            } catch (error) {
+              toast(`Événement publié, mais image non enregistrée : ${error.message}`);
+              return;
+            }
+          }
           navigateTo("invite-design");
-          toast("Cet événement est déjà publié. Gérez son équipe depuis Mes événements.");
           return;
         }
         const publishButton = ev.target.closest("[data-create-next]");
@@ -3031,11 +3368,14 @@ document.addEventListener("click", async (ev) => {
           activeCreatedEventId = created.event_id;
           generatedEventScanCode = created.scan_code;
           generatedEventScanCodeId = created.event_id;
+          await persistEventMedia(created.event_id, sessionResult.data.session.user.id);
           navigateTo("invite-design");
           return;
         } catch (error) {
           publishButton.disabled = false;
-          toast(error.message || "Impossible de publier l’événement.");
+          toast(activeCreatedEventId
+            ? `Événement publié, mais image non enregistrée : ${error.message}`
+            : error.message || "Impossible de publier l’événement.");
           return;
         }
       }
@@ -3080,6 +3420,19 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (ev.target.closest("[data-invite-save]")) {
+    if (eventDraft.invitationImageChanged || eventDraft.invitationImageFile) {
+      try {
+        const sessionResult = await checkoutClient().auth.getSession();
+        if (sessionResult.error) throw sessionResult.error;
+        if (!sessionResult.data.session || typeof activeCreatedEventId !== "string") {
+          throw new Error("Connectez-vous et publiez l’événement avant d’enregistrer sa photo.");
+        }
+        await persistEventMedia(activeCreatedEventId, sessionResult.data.session.user.id);
+      } catch (error) {
+        toast(error.message || "Impossible d’enregistrer la photo d’invitation.");
+        return;
+      }
+    }
     guestFormOpen = false;
     navigateTo("guest-list");
     return;
@@ -3384,6 +3737,11 @@ document.addEventListener("submit", (ev) => {
     submitScanAccess(ev.target);
     return;
   }
+  if (ev.target.matches("[data-signup-confirmation-form]")) {
+    ev.preventDefault();
+    verifySignupConfirmation(ev.target);
+    return;
+  }
   if (ev.target.id === "manual-ticket-code-form") {
     ev.preventDefault();
     const code = ev.target.elements.namedItem("ticketCode").value.trim();
@@ -3438,7 +3796,38 @@ document.addEventListener("input", (ev) => {
     $("[data-preview-message]").textContent = inviteMessage;
   }
 });
-document.addEventListener("change", (ev) => {
+document.addEventListener("change", async (ev) => {
+  if (ev.target.matches("[data-media-upload]")) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      validateImageFile(file);
+      setDraftImage(ev.target.dataset.mediaUpload, file);
+      if (ev.target.dataset.mediaUpload === "cover") renderCreateEvent();
+      else renderInviteDesign();
+    } catch (error) {
+      ev.target.value = "";
+      toast(error.message || "Image non valide.");
+    }
+    return;
+  }
+  if (ev.target.matches("[data-profile-avatar-file]")) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    ev.target.disabled = true;
+    try {
+      validateImageFile(file);
+      await saveProfileAvatar(file);
+      renderProfileContent(currentAuthUser, currentProfileData);
+      toast("Photo de profil mise à jour.");
+    } catch (error) {
+      console.error("Enregistrement de la photo de profil impossible.", error);
+      toast(error.message || "Impossible d’enregistrer la photo de profil.");
+      ev.target.value = "";
+      ev.target.disabled = false;
+    }
+    return;
+  }
   if (ev.target.matches("[data-ticket-currency]")) {
     eventDraft.ticketCurrency = ev.target.value;
     renderCreateEvent();
