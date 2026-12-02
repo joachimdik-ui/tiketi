@@ -3033,7 +3033,26 @@ document.addEventListener("click", async (ev) => {
     if (href === "explorer.html") { ev.preventDefault(); navigateTo("search"); return; }
     if (href === "mes-billets.html") { ev.preventDefault(); navigateTo("tickets"); return; }
     if (href === "invitations.html") { ev.preventDefault(); navigateTo(hasAuthenticatedSession ? "invite-design" : "signup"); return; }
-    if (href === "compte.html") { ev.preventDefault(); navigateTo(hasAuthenticatedSession ? "profile" : "signup"); return; }
+    if (href === "compte.html") {
+      ev.preventDefault();
+      try {
+        const result = await checkoutClient().auth.getSession();
+        if (result.error) throw result.error;
+        const session = result.data.session;
+        const nextUser = session ? session.user : null;
+        if ((currentAuthUser && currentAuthUser.id) !== (nextUser && nextUser.id)) {
+          currentProfileData = null;
+          profileLoadedForUser = null;
+          profileLoadingForUser = null;
+        }
+        currentAuthUser = nextUser;
+        hasAuthenticatedSession = Boolean(session);
+        navigateTo(session ? "profile" : "signup");
+      } catch (error) {
+        toast(error.message || "Impossible de vérifier la session.");
+      }
+      return;
+    }
     if (href === "organiser.html") { ev.preventDefault(); resetEventDraft(); navigateTo("create-event"); return; }
     const eventLink = href.match(/^evenement\.html\?id=([^&]+)/);
     if (eventLink) { ev.preventDefault(); navigateTo("event", eventLink[1]); return; }
