@@ -106,25 +106,48 @@ function resetEventDraft() {
   selectedEventType = "Concert";
   activeCreatedEventId = null;
   isEditingEvent = false;
+  selectedInvitationTemplate = null;
+  invitationTemplateDraft = null;
+  invitePaletteChanged = false;
+  invitationTemplateCategory = "all";
+  invitationUndoStack = [];
+  invitationRedoStack = [];
+  guestListLoadSequence += 1;
+  guests = [];
+  guestListLoadState = "idle";
+  guestListLoadError = "";
+  guestListEventId = null;
+  invitationPdfFiles.clear();
+  invitationPdfProgress = { current: 0, total: 0, error: "" };
+  guestSendPendingConfirmation.clear();
 }
 function formatTicketPrice(value) {
   const amount = Number(value);
   return `${Number.isFinite(amount) ? amount.toLocaleString("fr-FR") : "0"} ${eventDraft.ticketCurrency === "CDF" ? "FC" : "$"}`;
 }
 let inviteNames = "Jean & Marie", inviteMessage = "Nous serions heureux de célébrer ce moment avec vous.", invitePalette = "gold";
+let invitePaletteChanged = false;
+let selectedInvitationTemplate = null;
+let invitationTemplateCategory = "all";
+let invitationTemplates = [];
+let invitationTemplatesOwnerId = null;
+let invitationTemplatesAdmin = false;
+let invitationTemplatesLoadState = "idle";
+let invitationTemplatesLoadError = "";
+let invitationTemplatesLoadSequence = 0;
+let invitationTemplateDraft = null;
+let invitationUndoStack = [];
+let invitationRedoStack = [];
 let guestFormOpen = false;
-let guests = [
-  { id: 1, name: "Mukenedi Jean", phone: "+243 970 000 001" },
-  { id: 2, name: "Basile Moke", phone: "+243 970 000 002" },
-  { id: 3, name: "Grace Lumbu", phone: "+243 970 000 003" }
-];
-let nextGuestId = 4;
-let selectedSendChannels = ["WhatsApp", "SMS"];
-const SEND_CHANNELS = [
-  { name: "WhatsApp", icon: "➤" },
-  { name: "Email", icon: "✉" },
-  { name: "SMS", icon: "▣" }
-];
+let guests = [];
+let guestListLoadState = "idle";
+let guestListLoadError = "";
+let guestListLoadSequence = 0;
+let guestListEventId = null;
+let invitationPdfFiles = new Map();
+let invitationPdfGenerationInProgress = false;
+let invitationPdfProgress = { current: 0, total: 0, error: "" };
+let guestSendPendingConfirmation = new Set();
 const INVITE_PALETTES = {
   gold: ["#b7793e", "#ead2a3"],
   rose: ["#be456d", "#ffd0dc"],
@@ -193,7 +216,7 @@ function hero(i) {
   hi = i;
 }
 
-const poster = (e) => `<a class="poster" href="evenement.html?id=${e.id}" style="background:${e.g};${e.image ? `background-image:linear-gradient(180deg,transparent 40%,rgba(8,6,20,.9)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><div class="t"><div class="k">${e.c}</div><div class="n">${e.t}</div><div class="d">${e.d.split(" à ")[0]}</div></div></a>`;
+const poster = (e) => `<a class="poster" href="evenement.html?id=${e.id}" style="background:${e.g}">${e.image ? `<img class="poster-image" src="${escapeHTML(e.image)}" alt="" loading="lazy" decoding="async">` : ""}<div class="t"><div class="k">${escapeHTML(e.c)}</div><div class="n">${escapeHTML(e.t)}</div><div class="d">${escapeHTML(e.d.split(" à ")[0])}</div></div></a>`;
 
 function rails() {
   const l = cat === "Tous" ? EV : EV.filter((e) => e.c === cat);
@@ -210,7 +233,7 @@ function rails() {
   $("#rails").innerHTML =
     `<section class="rail">${head("Top 10 à Kinshasa")}<div class="track">${l.slice(0, 10).map((e, i) => `<div class="item"><span class="rank">${i + 1}</span>${poster(e)}</div>`).join("")}</div></section>` +
     `<section class="rail">${head("Populaires en ce moment")}<div class="track">${l.map(poster).join("")}</div></section>` +
-    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g};${e.image ? `background-image:url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span class="event-price-ticket event-price-ticket-overlay">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
+    `<section class="rail">${head("Cette semaine")}<div class="track">${l.map((e) => `<a class="land" href="evenement.html?id=${e.id}"><div class="im" style="background:${e.g}">${e.image ? `<img class="land-image" src="${escapeHTML(e.image)}" alt="" loading="lazy" decoding="async">` : ""}<span class="event-price-ticket event-price-ticket-overlay">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span></div><div class="tx"><h3>${escapeHTML(e.t)}</h3><p>${escapeHTML(e.d)}</p><p>${escapeHTML(e.l)}</p></div></a>`).join("")}</div></section>`;
 }
 
 const screenView = $("#screen-view");
@@ -236,7 +259,7 @@ function renderSearchResults() {
   });
   resultsContainer.innerHTML = results.length
     ? results.map((e) => `<a class="search-result" href="evenement.html?id=${e.id}">
-        <div class="result-art" style="--event-gradient:${e.g};${e.image ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),url('${e.image.replace(/'/g, "%27")}');background-size:cover;background-position:center` : ""}"><span>♫</span></div>
+        <div class="result-art" style="--event-gradient:${e.g}">${e.image ? `<img src="${escapeHTML(e.image)}" alt="" loading="lazy" decoding="async">` : ""}</div>
         <div class="result-copy"><strong>${escapeHTML(e.t)}</strong><small>${escapeHTML(e.d)}<br>${escapeHTML(e.l)}</small>
           <div class="result-rating">${Number.isFinite(Number(e.id)) ? `<b>★</b> ${ratings[Number(e.id) - 1] || "—"} <span>(${Math.round(120 + Number(e.id) * 83)} avis)</span>` : "Événement publié"}</div>
         </div><span class="result-price event-price-ticket">${escapeHTML(serverMoney(e.p, e.ticketCurrency || "USD"))}</span>
@@ -268,7 +291,12 @@ function renderEvent(id) {
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "explorer.html"));
   if (!e) {
-    screenView.innerHTML = `<div class="event-not-found"><p>Événement introuvable.</p><button class="screen-cancel" type="button" data-go-search>Voir les événements</button></div>`;
+    const message = eventsLoadState === "loading"
+      ? "Chargement de l’événement..."
+      : eventsLoadState === "error"
+        ? "Impossible de charger l’événement. Vérifiez votre connexion puis réessayez."
+        : "Événement introuvable.";
+    screenView.innerHTML = `<div class="event-not-found"><p>${message}</p><button class="screen-cancel" type="button" ${eventsLoadState === "error" ? "data-retry-events" : "data-go-search"}>${eventsLoadState === "error" ? "Réessayer" : "Voir les événements"}</button></div>`;
     return;
   }
   const categories = e.ticketCategories && e.ticketCategories.length
@@ -279,7 +307,7 @@ function renderEvent(id) {
       ];
   selectedTicket = categories[0].key;
   screenView.innerHTML = `<div class="event-cover" style="--event-gradient:${e.g}">
-      ${e.image ? `<img class="event-cover-image" src="${escapeHTML(e.image)}" alt="Affiche de ${escapeHTML(e.t)}">` : ""}
+      ${e.image ? `<img class="event-cover-image" src="${escapeHTML(e.image)}" alt="Affiche de ${escapeHTML(e.t)}" fetchpriority="high" decoding="async">` : ""}
       <div class="cover-actions">
         <button class="cover-control" type="button" data-go-search aria-label="Retour">‹</button>
         <button class="cover-control" type="button" data-share aria-label="Partager l’événement"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4"/><path d="m8.7 13.5 6.6 4"/></svg></button>
@@ -309,13 +337,15 @@ async function loadPublishedEvents() {
   if (!config || !config.supabaseUrl || !config.supabaseAnonKey) {
     eventsLoadState = "error";
     rails();
-    if (new URLSearchParams(location.search).get("screen") === "search") renderSearchResults();
+    const params = new URLSearchParams(location.search);
+    if (params.get("screen") === "search") renderSearchResults();
+    if (params.get("screen") === "event") renderEvent(params.get("id"));
     return;
   }
   try {
     const client = checkoutClient();
     let response = await client.from("events")
-      .select("id,title,event_type,event_date,event_time,venue,ticket_currency,cover_image_path,invitation_image_path,event_ticket_categories(id,name,price)")
+      .select("id,title,event_type,event_date,event_time,venue,ticket_currency,cover_image_path,event_ticket_categories(id,name,price)")
       .eq("status", "published")
       .order("event_date", { ascending: true });
     if (response.error && ["42703", "PGRST204"].includes(response.error.code)) {
@@ -334,14 +364,15 @@ async function loadPublishedEvents() {
       "linear-gradient(160deg,#0ea5e9,#0251B0 60%,#071b36)",
       "linear-gradient(160deg,#f97316,#be185d 60%,#3b0a2a)"
     ];
+    const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
+      weekday: "short", day: "numeric", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit", timeZone: "Africa/Kinshasa"
+    });
     const events = data.map((row, index) => {
       const start = new Date(`${row.event_date}T${row.event_time}`);
       const formattedDate = Number.isNaN(start.getTime())
         ? "[DATE]"
-        : new Intl.DateTimeFormat("fr-FR", {
-            weekday: "short", day: "numeric", month: "short", year: "numeric",
-            hour: "2-digit", minute: "2-digit", timeZone: "Africa/Kinshasa"
-          }).format(start);
+        : dateFormatter.format(start);
       const ticketCategories = Array.isArray(row.event_ticket_categories) ? row.event_ticket_categories : [];
       return {
         id: row.id,
@@ -354,8 +385,7 @@ async function loadPublishedEvents() {
         ticketCategories,
         g: gradients[index % gradients.length],
         image: mediaPublicUrl(row.cover_image_path),
-        coverImagePath: row.cover_image_path || null,
-        invitationImagePath: row.invitation_image_path || null
+        coverImagePath: row.cover_image_path || null
       };
     });
     EV.splice(0, EV.length, ...events);
@@ -375,7 +405,9 @@ async function loadPublishedEvents() {
   } catch (error) {
     eventsLoadState = "error";
     rails();
-    if (new URLSearchParams(location.search).get("screen") === "search") renderSearchResults();
+    const params = new URLSearchParams(location.search);
+    if (params.get("screen") === "search") renderSearchResults();
+    if (params.get("screen") === "event") renderEvent(params.get("id"));
     console.error("Chargement des événements Supabase impossible.", error);
     toast(error.message || "Impossible de charger les événements.");
   }
@@ -788,6 +820,7 @@ function renderProfileContent(user, profile) {
         <span class="profile-avatar-edit">Modifier la photo</span>
       </button>
       ${user ? '<input class="media-file-hidden" id="profile-avatar-file" type="file" data-profile-avatar-file accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/heic,image/heif">' : ""}
+      ${user ? '<small class="profile-avatar-hint">Les photos volumineuses sont optimisées automatiquement.</small>' : ""}
       <h1>${escapeHTML(name)}</h1>
       ${contact ? `<p>${escapeHTML(contact)}</p>` : ""}
     </section>
@@ -847,9 +880,9 @@ async function renderProfile() {
 async function saveProfileAvatar(file) {
   const user = currentAuthUser;
   if (!user) throw new Error("Connectez-vous pour modifier votre photo de profil.");
-  validateImageFile(file);
+  const profileImage = await prepareProfileAvatar(file);
   const oldPath = currentProfileData && currentProfileData.avatar_image_path;
-  const path = await uploadMediaFile(file, user.id, ["profile", "avatar"]);
+  const path = await uploadMediaFile(profileImage, user.id, ["profile", "avatar"]);
   const result = await checkoutClient().from("profiles").upsert({
     user_id: user.id,
     display_name: String(user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name) || currentProfileData && currentProfileData.display_name || ""),
@@ -1183,107 +1216,810 @@ function renderCreateEvent() {
     </section>`;
 }
 
-function renderInviteDesign() {
+const TEMPLATE_FONTS = new Set(["Ubuntu", "Roboto", "Arial", "Georgia", "Times New Roman"]);
+
+function templateCoordinate(value, fallback) {
+  const coordinate = Number(value);
+  return Number.isFinite(coordinate) ? Math.min(100, Math.max(0, coordinate)) : fallback;
+}
+
+function templateColor(value, fallback) {
+  return typeof value === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)
+    ? value
+    : fallback;
+}
+
+function templateImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const source = value.trim();
+  if (/^https:\/\//i.test(source) || /^blob:/i.test(source)
+      || /^data:image\/(?:jpeg|png|webp|avif);base64,/i.test(source)) return source;
+  if (source.startsWith("/") || source.startsWith("./") || source.startsWith("../") || source.startsWith("assets/")) {
+    return new URL(source, location.href).href;
+  }
+  const result = checkoutClient().storage.from("templates").getPublicUrl(source);
+  return result.data && result.data.publicUrl ? result.data.publicUrl : "";
+}
+
+function invalidateInvitationPdfFiles() {
+  invitationPdfFiles.clear();
+  invitationPdfProgress = { current: 0, total: 0, error: "" };
+  guestSendPendingConfirmation.clear();
+}
+
+function renderInvitationTemplate(template, inviteName = "Nom de l’invité", rootId = "invite-card", imageLoading = "eager") {
+  if (!template || !Array.isArray(template.elements)) {
+    throw new Error("Le modèle d’invitation est invalide.");
+  }
+  const background = templateColor(template.fond, "#fffdf6");
+  const backgroundImage = templateImageUrl(template.image_fond);
+  const elements = template.elements.map((element) => {
+    if (!element || typeof element !== "object") return "";
+    const x = templateCoordinate(element.x, 50);
+    const y = templateCoordinate(element.y, 50);
+    const id = typeof element.id === "string" ? element.id : "";
+    const elementId = escapeHTML(id);
+    if (element.type === "image") {
+      const source = templateImageUrl(element.src);
+      if (!source) return "";
+      const width = templateCoordinate(element.largeur, 20);
+      return `<img class="invite-template-element invite-template-image" data-element-id="${elementId}" src="${escapeHTML(source)}" alt="" loading="${imageLoading}" decoding="async" crossorigin="anonymous" style="left:${x}%;top:${y}%;width:${width}%">`;
+    }
+    if (element.type !== "texte" && element.type !== "invite") return "";
+    const size = Number(element.taille);
+    const fontSize = Number.isFinite(size) ? Math.min(120, Math.max(6, size)) : 18;
+    const font = TEMPLATE_FONTS.has(element.police) ? element.police : "Roboto";
+    const color = templateColor(element.couleur, "#5a4630");
+    const value = element.type === "invite"
+      ? inviteName
+      : String(element.valeur === undefined || element.valeur === null ? "" : element.valeur);
+    const dataName = id === "noms" ? "data-preview-names" : "";
+    const dataMessage = id === "message" ? "data-preview-message" : "";
+    const classNames = [
+      "invite-template-element",
+      "invite-template-text",
+      element.type === "invite" ? "invite-template-guest" : "",
+      id === "titre" ? "invite-template-title" : "",
+      id === "noms" ? "invite-template-names" : ""
+    ].filter(Boolean).join(" ");
+    return `<div class="${classNames}" data-element-id="${elementId}" data-element-type="${element.type}" ${dataName} ${dataMessage} style="left:${x}%;top:${y}%;--template-font-size:${fontSize};--template-font:'${font}';--template-color:${color}">${escapeHTML(value)}</div>`;
+  }).join("");
+  return `<article class="invite-template" id="${escapeHTML(rootId)}" style="--template-background:${background};--invite-a:${templateColor(template.couleur, "#b7793e")}">
+    ${backgroundImage ? `<img class="invite-template-background" src="${escapeHTML(backgroundImage)}" alt="" loading="${imageLoading}" crossorigin="anonymous" decoding="async">` : ""}
+    ${elements}
+  </article>`;
+}
+
+const INVITATION_TEMPLATE_CATEGORIES = [
+  { value: "all", label: "Tous" },
+  { value: "mariage", label: "Mariage" },
+  { value: "église", label: "Église" },
+  { value: "anniversaire", label: "Anniversaire" },
+  { value: "conférence", label: "Conférence" },
+  { value: "concert", label: "Concert" },
+  { value: "mine", label: "Mes modèles" }
+];
+
+function cloneInvitationTemplate(template) {
+  return JSON.parse(JSON.stringify(template));
+}
+
+function selectInvitationTemplate(template) {
+  selectedInvitationTemplate = template;
+  invitationTemplateDraft = cloneInvitationTemplate(template);
+  invitationUndoStack = [];
+  invitationRedoStack = [];
+  invitePaletteChanged = false;
+  invalidateInvitationPdfFiles();
+  const matchingPalette = Object.entries(INVITE_PALETTES)
+    .find(([, palette]) => palette[1].toLowerCase() === String(template.fond).toLowerCase());
+  if (matchingPalette) invitePalette = matchingPalette[0];
+}
+
+function createBlankInvitationTemplate() {
+  const template = {
+    id: `draft-${Date.now()}`,
+    nom: "Nouveau modèle",
+    categorie: "mariage",
+    fond: "#fffdf6",
+    image_fond: "",
+    couleur: "#b7793e",
+    elements: [
+      { type: "texte", id: "titre", valeur: "Célébrons ensemble", x: 50, y: 30, police: "Ubuntu", taille: 32, couleur: "#1d2c40" },
+      { type: "texte", id: "noms", valeur: inviteNames, x: 50, y: 45, police: "Ubuntu", taille: 26, couleur: "#b7793e" },
+      { type: "invite", id: "nom_invite", x: 50, y: 62, police: "Roboto", taille: 18, couleur: "#5a4630" },
+      { type: "texte", id: "message", valeur: inviteMessage, x: 50, y: 78, police: "Roboto", taille: 14, couleur: "#263449" }
+    ],
+    cree_par: invitationTemplatesOwnerId,
+    public: false
+  };
+  selectInvitationTemplate(template);
+  renderInviteDesign();
+}
+
+function renderInvitationTemplateGallery() {
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "organiser.html"));
-  const colors = INVITE_PALETTES[invitePalette];
-  const eventTitle = eventDraft.title || (selectedEventType === "Mariage" ? "Mariage" : selectedEventType);
-  const date = eventDraft.date || "Samedi 20 décembre 2026";
-  const time = eventDraft.time || "16h00";
-  const venue = eventDraft.venue || "Salle des Fêtes, Kinshasa";
-  const inviteImageUrl = eventDraft.invitationImagePreviewUrl
-    || (!eventDraft.invitationImageChanged && eventDraft.invitationImagePath ? mediaPublicUrl(eventDraft.invitationImagePath) : "");
-  const accessCodeMarkup = generatedEventScanCodeId === activeCreatedEventId
+  const isMine = invitationTemplateCategory === "mine";
+  const templates = invitationTemplates.filter((template) => {
+    if (isMine) return !template.public && template.cree_par === invitationTemplatesOwnerId;
+    return template.public && (invitationTemplateCategory === "all" || template.categorie === invitationTemplateCategory);
+  });
+  const canCreateTemplate = Boolean(invitationTemplatesOwnerId);
+  let content = "";
+  if (invitationTemplatesLoadState === "loading" || invitationTemplatesLoadState === "idle") {
+    content = '<p class="template-gallery-message" role="status">Chargement des modèles…</p>';
+  } else if (invitationTemplatesLoadState === "error") {
+    content = `<div class="template-gallery-message" role="alert">${escapeHTML(invitationTemplatesLoadError)}<button class="template-gallery-retry" type="button" data-template-retry>Réessayer</button></div>`;
+  } else if (isMine && !invitationTemplatesOwnerId) {
+    content = '<p class="template-gallery-message">Connectez-vous pour consulter vos modèles personnels.</p>';
+  } else if (!templates.length) {
+    content = `<p class="template-gallery-message">${isMine ? "Vous n’avez pas encore enregistré de modèle personnel." : "Aucun modèle disponible dans cette catégorie."}</p>`;
+  } else {
+    content = `<div class="template-gallery-list">${templates.map((template) => `
+      <article class="template-gallery-card">
+        <div class="template-gallery-preview">${renderInvitationTemplate(template, "Nom de l’invité", `template-${template.id}`, "lazy")}</div>
+        <h2>${escapeHTML(template.nom)}</h2>
+        <p>${escapeHTML(template.categorie)}</p>
+        <button class="template-gallery-select" type="button" data-use-template="${escapeHTML(template.id)}">Utiliser ce modèle</button>
+      </article>`).join("")}</div>`;
+  }
+  screenView.innerHTML = `<section class="template-gallery-page">
+    <div class="template-gallery-toolbar">
+      <button class="create-back" type="button" data-template-gallery-back aria-label="Retour à l’événement">‹</button>
+      <h1>Choisir un modèle d’invitation</h1>
+    </div>
+    <div class="template-gallery-categories" aria-label="Catégories de modèles">
+      ${INVITATION_TEMPLATE_CATEGORIES.map((category) => `<button class="template-gallery-category ${category.value === invitationTemplateCategory ? "selected" : ""}" type="button" data-template-category="${category.value}" aria-pressed="${category.value === invitationTemplateCategory}">${category.label}</button>`).join("")}
+    </div>
+    ${content}
+    ${canCreateTemplate ? '<button class="template-gallery-create" type="button" data-create-blank-template>Créer un modèle vierge</button>' : ""}
+  </section>`;
+
+  if (invitationTemplatesLoadState === "idle") loadInvitationTemplates();
+}
+
+async function loadInvitationTemplates() {
+  const requestId = ++invitationTemplatesLoadSequence;
+  invitationTemplatesLoadState = "loading";
+  invitationTemplatesLoadError = "";
+  try {
+    const client = checkoutClient();
+    const sessionResult = await client.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    if (requestId !== invitationTemplatesLoadSequence) return;
+    const ownerId = sessionResult.data.session ? sessionResult.data.session.user.id : null;
+    invitationTemplatesAdmin = Boolean(sessionResult.data.session
+      && sessionResult.data.session.user.app_metadata
+      && sessionResult.data.session.user.app_metadata.role === "admin");
+    const result = await client.from("templates")
+      .select("id,nom,categorie,fond,image_fond,elements,cree_par,public,created_at")
+      .order("created_at", { ascending: false });
+    if (result.error) throw result.error;
+    if (!Array.isArray(result.data)) throw new Error("Réponse invalide lors du chargement des modèles.");
+    const invalidTemplate = result.data.find((template) =>
+      !template || typeof template.id !== "string" || typeof template.nom !== "string"
+      || typeof template.categorie !== "string" || typeof template.fond !== "string"
+      || !Array.isArray(template.elements) || typeof template.public !== "boolean"
+    );
+    if (invalidTemplate) throw new Error("Un modèle enregistré contient des données invalides.");
+    if (requestId !== invitationTemplatesLoadSequence) return;
+    invitationTemplates = result.data;
+    invitationTemplatesOwnerId = ownerId;
+    invitationTemplatesLoadState = "loaded";
+  } catch (error) {
+    if (requestId !== invitationTemplatesLoadSequence) return;
+    invitationTemplatesLoadState = "error";
+    invitationTemplatesLoadError = error.message || "Impossible de charger les modèles.";
+    console.error("Chargement de la galerie d’invitations impossible.", error);
+  }
+  const params = new URLSearchParams(location.search);
+  if (params.get("screen") === "invite-design" && !selectedInvitationTemplate) {
+    renderInvitationTemplateGallery();
+  }
+}
+
+function currentInvitationTemplate() {
+  if (!invitationTemplateDraft) throw new Error("Choisissez un modèle avant de continuer.");
+  return cloneInvitationTemplate(invitationTemplateDraft);
+}
+
+function validateTemplateImageFile(file) {
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+  if (!file || !allowedTypes.has(file.type)) {
+    throw new Error("Choisissez une image JPEG, PNG, WebP ou AVIF.");
+  }
+  if (file.size > 8 * 1024 * 1024) throw new Error("L’image ne doit pas dépasser 8 Mo.");
+}
+
+async function uploadInvitationTemplateImage(file) {
+  validateTemplateImageFile(file);
+  const sessionResult = await checkoutClient().auth.getSession();
+  if (sessionResult.error) throw sessionResult.error;
+  const user = sessionResult.data.session && sessionResult.data.session.user;
+  if (!user) throw new Error("Connectez-vous pour enregistrer les images du modèle.");
+  const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" }[file.type];
+  const randomPart = typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join("");
+  const path = `${user.id}/${Date.now()}-${randomPart}.${extension}`;
+  const result = await checkoutClient().storage.from("templates").upload(path, file, {
+    cacheControl: "31536000",
+    contentType: file.type,
+    upsert: false
+  });
+  if (result.error) throw result.error;
+  return path;
+}
+
+async function saveInvitationTemplate(form) {
+  const status = form.querySelector("[data-template-save-status]");
+  const button = form.querySelector('[type="submit"]');
+  if (button) button.disabled = true;
+  if (status) status.textContent = "Enregistrement…";
+  try {
+    const client = checkoutClient();
+    const sessionResult = await client.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    const user = sessionResult.data.session && sessionResult.data.session.user;
+    if (!user) throw new Error("Connectez-vous pour enregistrer un modèle.");
+    const isAdmin = Boolean(user.app_metadata && user.app_metadata.role === "admin");
+    const name = form.elements.namedItem("templateName").value.trim();
+    const category = form.elements.namedItem("templateCategory").value;
+    const publishField = form.elements.namedItem("templatePublic");
+    const isPublic = Boolean(publishField && publishField.checked);
+    if (!name) throw new Error("Indiquez le nom du modèle.");
+    if (!INVITATION_TEMPLATE_CATEGORIES.some((item) => item.value === category && item.value !== "all" && item.value !== "mine")) {
+      throw new Error("Choisissez une catégorie valide.");
+    }
+    if (isPublic && !isAdmin) throw new Error("Seul un administrateur peut enregistrer un modèle public.");
+    const draft = cloneInvitationTemplate(invitationTemplateDraft);
+    if (!draft.elements.some((element) => element && element.type === "invite")) {
+      throw new Error("Gardez au moins une zone « nom de l’invité » pour personnaliser chaque PDF.");
+    }
+    const values = {
+      nom: name,
+      categorie: category,
+      fond: templateColor(draft.fond, "#fffdf6"),
+      image_fond: draft.image_fond || null,
+      elements: draft.elements,
+      public: isPublic
+    };
+    const selectedIsStored = selectedInvitationTemplate && selectedInvitationTemplate.id
+      && !String(selectedInvitationTemplate.id).startsWith("draft-");
+    const canUpdateSelected = selectedIsStored && (
+      (!selectedInvitationTemplate.public && selectedInvitationTemplate.cree_par === user.id && (!isPublic || isAdmin))
+      || (selectedInvitationTemplate.public && isPublic && isAdmin)
+    );
+    const query = canUpdateSelected
+      ? client.from("templates").update(values).eq("id", selectedInvitationTemplate.id)
+      : client.from("templates").insert({ ...values, cree_par: user.id });
+    const result = await query.select("id,nom,categorie,fond,image_fond,elements,cree_par,public,created_at").single();
+    if (result.error) throw result.error;
+    if (!result.data || typeof result.data.id !== "string") throw new Error("Le modèle a été enregistré sans identifiant valide.");
+    invitationTemplates = [result.data, ...invitationTemplates.filter((item) => item.id !== result.data.id)];
+    invitationTemplatesOwnerId = user.id;
+    invitationTemplatesAdmin = isAdmin;
+    selectInvitationTemplate(result.data);
+    if (status) status.textContent = "Modèle enregistré.";
+    toast(isPublic ? "Modèle public enregistré." : "Modèle enregistré dans vos modèles.");
+    renderInviteDesign();
+  } catch (error) {
+    if (status) status.textContent = error.message || "Impossible d’enregistrer le modèle.";
+    console.error("Enregistrement du modèle d’invitation impossible.", error);
+  } finally {
+    if (button && button.isConnected) button.disabled = false;
+  }
+}
+
+function captureInvitationEditorState() {
+  return {
+    template: cloneInvitationTemplate(invitationTemplateDraft),
+    palette: invitePalette,
+    paletteChanged: invitePaletteChanged
+  };
+}
+
+function recordInvitationEditorChange() {
+  if (!invitationTemplateDraft) return;
+  invitationUndoStack.push(captureInvitationEditorState());
+  if (invitationUndoStack.length > 50) invitationUndoStack.shift();
+  invitationRedoStack = [];
+  invalidateInvitationPdfFiles();
+}
+
+function restoreInvitationEditorState(state) {
+  invitationTemplateDraft = cloneInvitationTemplate(state.template);
+  invitePalette = state.palette;
+  invitePaletteChanged = state.paletteChanged;
+  renderInviteDesign();
+}
+
+function refreshInvitationTemplatePreview() {
+  const current = screenView.querySelector("#invite-card");
+  if (!current) return;
+  const container = document.createElement("div");
+  container.innerHTML = renderInvitationTemplate(currentInvitationTemplate());
+  if (container.firstElementChild) current.replaceWith(container.firstElementChild);
+}
+
+function updateInvitationEditorHistoryButtons() {
+  const undo = screenView.querySelector("[data-template-undo]");
+  const redo = screenView.querySelector("[data-template-redo]");
+  if (undo) undo.disabled = invitationUndoStack.length === 0;
+  if (redo) redo.disabled = invitationRedoStack.length === 0;
+}
+
+function updateInvitationTemplateField(target) {
+  if (!invitationTemplateDraft) return false;
+  if (target.hasAttribute("data-template-background-color")) {
+    if (invitationTemplateDraft.fond === target.value) return false;
+    recordInvitationEditorChange();
+    invitationTemplateDraft.fond = templateColor(target.value, invitationTemplateDraft.fond);
+  } else if (target.dataset.templateElementField) {
+    const index = Number(target.dataset.templateElementIndex);
+    const element = invitationTemplateDraft.elements[index];
+    if (!element) return false;
+    const field = target.dataset.templateElementField;
+    let value = target.value;
+    if (field === "taille") value = Math.min(120, Math.max(6, Number(value) || 18));
+    if (field === "couleur") value = templateColor(value, element.couleur || "#5a4630");
+    if (field === "police" && !TEMPLATE_FONTS.has(value)) return false;
+    if (element[field] === value) return false;
+    recordInvitationEditorChange();
+    element[field] = value;
+  } else {
+    return false;
+  }
+  updateInvitationEditorHistoryButtons();
+  refreshInvitationTemplatePreview();
+  return true;
+}
+
+function renderInvitationTemplateEditor(template) {
+  const elements = template.elements.map((element, index) => {
+    if (!element || typeof element !== "object") return "";
+    const commonControls = `
+      <label>Couleur
+        <input type="color" value="${templateColor(element.couleur, "#5a4630")}" data-template-element-index="${index}" data-template-element-field="couleur">
+      </label>
+      <label>Police
+        <select data-template-element-index="${index}" data-template-element-field="police">
+          ${Array.from(TEMPLATE_FONTS).map((font) => `<option value="${escapeHTML(font)}" ${font === element.police ? "selected" : ""}>${escapeHTML(font)}</option>`).join("")}
+        </select>
+      </label>
+      <label>Taille
+        <input type="number" min="6" max="120" value="${Number.isFinite(Number(element.taille)) ? Math.min(120, Math.max(6, Number(element.taille))) : 18}" data-template-element-index="${index}" data-template-element-field="taille">
+      </label>`;
+    if (element.type === "texte" || element.type === "invite") {
+      const inviteSlotCount = template.elements.filter((item) => item && item.type === "invite").length;
+      return `<article class="template-editor-element">
+        <div class="template-editor-element-heading"><strong>${element.type === "invite" ? "Nom de l’invité" : `Texte ${index + 1}`}</strong>
+          <button type="button" class="template-editor-remove" data-remove-template-element="${index}" ${element.type === "invite" && inviteSlotCount <= 1 ? "disabled title=\"Gardez une zone pour le nom de chaque invité\"" : ""}>Supprimer</button>
+        </div>
+        ${element.type === "texte" ? `<label>Contenu
+          <textarea data-template-element-index="${index}" data-template-element-field="valeur">${escapeHTML(element.valeur || "")}</textarea>
+        </label>` : '<p class="template-editor-hint">Cette zone sera remplacée par le nom de chaque invité lors de l’export PDF.</p>'}
+        <div class="template-editor-controls">${commonControls}</div>
+      </article>`;
+    }
+    if (element.type === "image") {
+      const source = templateImageUrl(element.src);
+      return `<article class="template-editor-element">
+        <div class="template-editor-element-heading"><strong>Photo ou logo ${index + 1}</strong><button type="button" class="template-editor-remove" data-remove-template-element="${index}">Supprimer</button></div>
+        ${source ? `<img class="template-editor-image-preview" src="${escapeHTML(source)}" alt="Aperçu de l’image du modèle">` : '<p class="template-editor-hint">Aucune image sélectionnée.</p>'}
+        <label>Remplacer l’image
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" data-template-image-index="${index}">
+        </label>
+      </article>`;
+    }
+    return "";
+  }).join("");
+  const categories = INVITATION_TEMPLATE_CATEGORIES.filter((category) => category.value !== "all" && category.value !== "mine");
+  return `<section class="invite-editor">
+      <div class="template-editor-heading">
+        <h2>Personnaliser le modèle</h2>
+        <div class="template-editor-history">
+          <button type="button" data-template-undo ${invitationUndoStack.length ? "" : "disabled"}>Annuler</button>
+          <button type="button" data-template-redo ${invitationRedoStack.length ? "" : "disabled"}>Rétablir</button>
+        </div>
+      </div>
+      <label class="invite-field">Couleur du fond
+        <input type="color" value="${templateColor(template.fond, "#fffdf6")}" data-template-background-color>
+      </label>
+      <label class="invite-field">Photo de fond
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" data-template-background-image>
+      </label>
+      ${template.image_fond ? `<div class="media-preview"><img src="${escapeHTML(templateImageUrl(template.image_fond))}" alt="Aperçu du fond du modèle"><button type="button" class="media-remove" data-remove-template-background>Retirer le fond</button></div>` : ""}
+      <div class="template-editor-elements">${elements}</div>
+      <form class="template-save-form" data-template-save-form>
+        <h3>Enregistrer ce modèle</h3>
+        <label>Nom du modèle<input name="templateName" type="text" value="${escapeHTML(template.nom || "")}" maxlength="100" required></label>
+        <label>Catégorie<select name="templateCategory" required>${categories.map((category) => `<option value="${category.value}" ${category.value === template.categorie ? "selected" : ""}>${category.label}</option>`).join("")}</select></label>
+        ${invitationTemplatesAdmin ? `<label class="template-public-toggle"><input name="templatePublic" type="checkbox" ${template.public ? "checked" : ""}> Enregistrer comme modèle public</label>` : ""}
+        <button type="submit" class="template-save-button">${invitationTemplatesAdmin ? "Enregistrer comme modèle" : "Enregistrer dans mes modèles"}</button>
+        <p data-template-save-status role="status"></p>
+      </form>
+    </section>`;
+}
+
+function renderInviteDesign() {
+  if (!selectedInvitationTemplate || !invitationTemplateDraft) {
+    renderInvitationTemplateGallery();
+    return;
+  }
+  document.body.classList.add("in-screen");
+  screenView.hidden = false;
+  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "organiser.html"));
+  const template = currentInvitationTemplate();
+  const selectedPalette = invitePaletteChanged
+    ? invitePalette
+    : Object.entries(INVITE_PALETTES).find(([, palette]) => palette[1].toLowerCase() === String(template.fond).toLowerCase())?.[0];
+  const accessCodeMarkup = activeCreatedEventId !== null && generatedEventScanCodeId === activeCreatedEventId
     ? `<section class="scan-generated-code" role="status"><strong>Code d’accès de l’équipe d’accueil</strong><code>${escapeHTML(generatedEventScanCode)}</code><p>Partagez ce code uniquement avec les membres de l’équipe. Il expirera dans 7 jours.</p><button class="scan-access-secondary" type="button" data-manage-scan="${escapeHTML(activeCreatedEventId)}">Gérer l’équipe</button></section>`
     : "";
   screenView.innerHTML = `<section class="invite-design">
-      <div class="invite-toolbar"><button class="create-back" type="button" data-invite-back aria-label="Retour">‹</button><h1>Personnaliser votre invitation</h1></div>
-      <article class="invite-card" id="invite-card" style="--invite-a:${colors[0]};--invite-b:${colors[1]}">
-        ${inviteImageUrl ? `<img class="invite-card-photo" src="${escapeHTML(inviteImageUrl)}" alt="">` : ""}
-        <div class="invite-ornament">✿　❀　✿</div>
-        <div class="invite-rings" aria-hidden="true">◎</div>
-        <div class="invite-card-label">Vous êtes invités</div>
-        <h2>${escapeHTML(eventTitle)}</h2>
-        <div class="invite-card-names" data-preview-names>${escapeHTML(inviteNames)}</div>
-        <p class="invite-card-date">${escapeHTML(date)} à ${escapeHTML(time)}</p>
-        <p class="invite-card-place">${escapeHTML(venue)}</p>
-      </article>
+      <div class="invite-toolbar"><button class="create-back" type="button" data-invite-back aria-label="Retour">‹</button><h1>Personnaliser votre invitation</h1><button class="template-change" type="button" data-invite-templates>Changer de modèle</button></div>
+      ${renderInvitationTemplate(template)}
       ${accessCodeMarkup}
       <section class="invite-editor">
         <h2>Choisissez une couleur</h2>
         <div class="invite-palette" aria-label="Couleur de l’invitation">
-          ${Object.entries(INVITE_PALETTES).map(([name, palette]) => `<button class="invite-color ${name === invitePalette ? "selected" : ""}" type="button" data-invite-color="${name}" aria-label="Couleur ${name}" aria-pressed="${name === invitePalette}" style="--swatch:${palette[0]}"></button>`).join("")}
+          ${Object.entries(INVITE_PALETTES).map(([name, palette]) => `<button class="invite-color ${name === selectedPalette ? "selected" : ""}" type="button" data-invite-color="${name}" aria-label="Couleur ${name}" aria-pressed="${name === selectedPalette}" style="--swatch:${palette[0]}"></button>`).join("")}
         </div>
-        <label class="invite-field">Photo de l’invitation (facultatif)
-          <input data-media-upload="invitation" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/heic,image/heif">
-          <small>Choisissez une image sur votre téléphone ou ordinateur (8 Mo maximum).</small>
-        </label>
-        ${inviteImageUrl ? `<div class="media-preview"><img src="${escapeHTML(inviteImageUrl)}" alt="Aperçu de la photo d’invitation"><button class="media-remove" type="button" data-remove-media="invitation">Retirer l’image</button></div>` : ""}
-        <label class="invite-field">Noms à afficher<input data-invite-field="names" type="text" value="${escapeHTML(inviteNames)}"></label>
-        <label class="invite-field">Message<textarea data-invite-field="message">${escapeHTML(inviteMessage)}</textarea></label>
-        <p class="create-notice" data-preview-message>${escapeHTML(inviteMessage)}</p>
       </section>
-      <button class="create-next" type="button" data-invite-save>Enregistrer et continuer</button>
+      ${renderInvitationTemplateEditor(template)}
+      <button class="create-next" type="button" data-invite-save>Continuer vers la liste des invités</button>
     </section>`;
+}
+
+async function shareContent(title, text, url, copiedMessage) {
+  if (navigator.share) {
+    const data = { title, text };
+    if (url) data.url = url;
+    await navigator.share(data);
+    return;
+  }
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    throw new Error("Le partage n’est pas pris en charge sur cet appareil.");
+  }
+  await navigator.clipboard.writeText(url ? `${text}\n${url}` : text);
+  toast(copiedMessage);
+}
+
+async function createInvitationPdf(guest) {
+  const width = 1240;
+  const height = 1754;
+  if (!window.html2canvas || !window.jspdf || typeof window.jspdf.jsPDF !== "function") {
+    throw new Error("Les outils PDF ne sont pas chargés. Vérifiez votre connexion puis réessayez.");
+  }
+  const renderer = document.createElement("div");
+  renderer.innerHTML = renderInvitationTemplate(
+    currentInvitationTemplate(),
+    "Nom de l’invité",
+    `invite-pdf-${String(guest.id).replace(/[^a-z0-9-]/gi, "")}`,
+    "eager"
+  );
+  const clone = renderer.firstElementChild;
+  if (!clone) throw new Error("Le modèle d’invitation n’a pas pu être rendu.");
+  clone.style.width = `${width}px`;
+  clone.style.height = `${height}px`;
+  clone.style.aspectRatio = "auto";
+  clone.querySelectorAll('[data-element-type="invite"]').forEach((element) => {
+    element.textContent = guest.name;
+  });
+  if (!clone.querySelector('[data-element-type="invite"]')) {
+    throw new Error("Le modèle doit garder une zone « nom de l’invité ».");
+  }
+  const container = document.createElement("div");
+  container.className = "invite-pdf-render-root";
+  container.appendChild(clone);
+  document.body.appendChild(container);
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all(Array.from(clone.querySelectorAll("img")).map(async (image) => {
+      if (!image.complete) {
+        await new Promise((resolve, reject) => {
+          image.addEventListener("load", resolve, { once: true });
+          image.addEventListener("error", () => reject(new Error("Une image du modèle n’a pas pu être chargée.")), { once: true });
+        });
+      }
+      if (!image.naturalWidth) throw new Error("Une image du modèle n’a pas pu être chargée.");
+      if (typeof image.decode === "function") await image.decode();
+    }));
+    const canvas = await window.html2canvas(clone, {
+      scale: 1,
+      width,
+      height,
+      windowWidth: width,
+      windowHeight: height,
+      backgroundColor: null,
+      useCORS: true,
+      allowTaint: false,
+      logging: false
+    });
+    if (canvas.width !== width || canvas.height !== height) {
+      throw new Error("Le rendu PDF n’a pas la taille attendue.");
+    }
+    const imageData = canvas.toDataURL("image/jpeg", 0.94);
+    if (!imageData || imageData === "data:,") throw new Error("Impossible de convertir le modèle en image PDF.");
+    const pdf = new window.jspdf.jsPDF({ orientation: "portrait", unit: "mm", format: "a5", compress: true });
+    pdf.addImage(imageData, "JPEG", 0, 0, 148, 210, undefined, "FAST");
+    return pdf.output("blob");
+  } finally {
+    container.remove();
+  }
+}
+
+function invitationFilename(guest) {
+  const eventTitle = eventDraft.title || selectedEventType;
+  const slug = eventTitle.toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const guestSlug = guest && guest.name
+    ? `-${guest.name.toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`
+    : "";
+  return `invitation-${slug || "tiketi"}${guestSlug}.pdf`;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function generateGuestInvitationPdfs() {
+  const guestSnapshot = guests.slice();
+  if (!guestSnapshot.length) throw new Error("Ajoutez au moins un invité avant de générer les PDF.");
+  if (invitationPdfGenerationInProgress) return;
+  invitationPdfFiles.clear();
+  guestSendPendingConfirmation.clear();
+  invitationPdfGenerationInProgress = true;
+  invitationPdfProgress = { current: 0, total: guestSnapshot.length, error: "" };
+  renderSendInvitations();
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    for (let index = 0; index < guestSnapshot.length; index += 1) {
+      if (new URLSearchParams(location.search).get("screen") !== "send-invitations") return;
+      const guest = guestSnapshot[index];
+      const blob = await createInvitationPdf(guest);
+      if (new URLSearchParams(location.search).get("screen") !== "send-invitations") return;
+      const file = typeof File === "function"
+        ? new File([blob], invitationFilename(guest), { type: "application/pdf" })
+        : blob;
+      invitationPdfFiles.set(String(guest.id), file);
+      invitationPdfProgress.current = index + 1;
+      const progress = screenView.querySelector("[data-pdf-progress]");
+      if (progress) {
+        progress.value = invitationPdfProgress.current;
+        progress.max = invitationPdfProgress.total;
+        progress.setAttribute("aria-valuenow", String(invitationPdfProgress.current));
+      }
+      const label = screenView.querySelector("[data-pdf-progress-label]");
+      if (label) label.textContent = `${invitationPdfProgress.current} / ${invitationPdfProgress.total} PDF généré${invitationPdfProgress.total === 1 ? "" : "s"}`;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  } catch (error) {
+    invitationPdfProgress.error = error.message || "Impossible de générer les PDF.";
+    console.error("Génération séquentielle des invitations impossible.", error);
+    throw error;
+  } finally {
+    invitationPdfGenerationInProgress = false;
+    if (new URLSearchParams(location.search).get("screen") === "send-invitations") renderSendInvitations();
+  }
+}
+
+function invitationShareText(guest) {
+  const title = eventDraft.title || selectedEventType;
+  const date = eventDraft.date || "";
+  const time = eventDraft.time || "";
+  const venue = eventDraft.venue || "";
+  const messageElement = invitationTemplateDraft && invitationTemplateDraft.elements
+    .find((element) => element && element.type === "texte" && element.id === "message");
+  const message = messageElement && typeof messageElement.valeur === "string" ? messageElement.valeur : "";
+  return `${message ? `${message}\n\n` : ""}${guest.name}, vous êtes convié à ${title}${date ? ` le ${date}` : ""}${time ? ` à ${time}` : ""}${venue ? `, à ${venue}` : ""}.`;
+}
+
+async function updateGuestSendStatus(guestId) {
+  const result = await checkoutClient().from("invites_liste")
+    .update({ statut_envoi: "envoye" })
+    .eq("id", guestId)
+    .eq("evenement_id", activeCreatedEventId)
+    .select("id,statut_envoi")
+    .maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data) throw new Error("Le statut de cet invité n’a pas pu être mis à jour.");
+  guests = guests.map((guest) => String(guest.id) === String(guestId)
+    ? { ...guest, statut_envoi: "envoye" }
+    : guest);
+}
+
+async function shareGuestInvitation(guestId, channel) {
+  const guest = guests.find((item) => String(item.id) === String(guestId));
+  const file = invitationPdfFiles.get(String(guestId));
+  if (!guest || !file) throw new Error("Générez d’abord le PDF de cet invité.");
+  if (channel === "whatsapp" && !guest.phone) throw new Error("Ajoutez un numéro WhatsApp à cet invité.");
+  if (channel === "email" && !guest.email) throw new Error("Ajoutez une adresse e-mail à cet invité.");
+  if (channel === "whatsapp" && !guest.phone.replace(/\D/g, "")) {
+    throw new Error("Le numéro WhatsApp ne contient aucun chiffre.");
+  }
+  const title = `Invitation - ${eventDraft.title || selectedEventType}`;
+  const text = invitationShareText(guest);
+  let canShareFile = false;
+  try {
+    canShareFile = typeof File === "function" && Boolean(navigator.share && navigator.canShare)
+      && navigator.canShare({ files: [file] });
+  } catch (error) {
+    console.warn("Le partage natif du PDF n’est pas pris en charge.", error);
+  }
+  if (canShareFile) {
+    let shared = false;
+    try {
+      await navigator.share({ files: [file], title, text });
+      shared = true;
+    } catch (error) {
+      if (error && error.name === "AbortError") throw error;
+      console.warn("Le partage natif a échoué; ouverture du plan B.", error);
+    }
+    if (shared) {
+      try {
+        await updateGuestSendStatus(guest.id);
+        guestSendPendingConfirmation.delete(String(guest.id));
+        renderSendInvitations();
+        toast("Invitation partagée et statut mis à jour.");
+      } catch (error) {
+        guestSendPendingConfirmation.add(String(guest.id));
+        renderSendInvitations();
+        throw new Error(`Invitation partagée, mais statut non enregistré : ${error.message}`);
+      }
+      return;
+    }
+  }
+
+  downloadBlob(file, invitationFilename(guest));
+  const destination = channel === "whatsapp"
+    ? `https://wa.me/${guest.phone.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`
+    : `mailto:${encodeURIComponent(guest.email)}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`;
+  const link = document.createElement("a");
+  link.href = destination;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  guestSendPendingConfirmation.add(String(guest.id));
+  renderSendInvitations();
+  toast("PDF téléchargé. Confirmez l’envoi après l’avoir partagé.");
+}
+
+function normalizeInvitationGuest(row) {
+  return {
+    id: row.id,
+    name: row.nom,
+    phone: row.whatsapp || "",
+    email: row.email || "",
+    places: Math.max(1, Number(row.places) || 1),
+    statut_envoi: row.statut_envoi
+  };
+}
+
+async function loadGuestListForActiveEvent() {
+  const eventId = activeCreatedEventId;
+  const requestId = ++guestListLoadSequence;
+  guestListLoadState = "loading";
+  guestListLoadError = "";
+  guestListEventId = eventId;
+  invitationPdfFiles.clear();
+  try {
+    if (typeof eventId !== "string" || !eventId) {
+      throw new Error("Enregistrez d’abord l’événement pour gérer sa liste d’invités.");
+    }
+    const result = await checkoutClient().from("invites_liste")
+      .select("id,evenement_id,nom,whatsapp,email,places,statut_envoi,created_at")
+      .eq("evenement_id", eventId)
+      .order("created_at", { ascending: true });
+    if (result.error) throw result.error;
+    if (!Array.isArray(result.data)) throw new Error("Réponse invalide lors du chargement des invités.");
+    if (requestId !== guestListLoadSequence) return;
+    guests = result.data.map(normalizeInvitationGuest);
+    guestListEventId = eventId;
+    guestListLoadState = "loaded";
+  } catch (error) {
+    if (requestId !== guestListLoadSequence) return;
+    guestListLoadState = "error";
+    guestListLoadError = error.message || "Impossible de charger la liste des invités.";
+    console.error("Chargement de la liste des invités impossible.", error);
+  }
+  const currentScreen = new URLSearchParams(location.search).get("screen");
+  if (currentScreen === "guest-list") renderGuestList();
 }
 
 function renderGuestList() {
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "organiser.html"));
+  const statusText = guestListLoadState === "loading" || guestListLoadState === "idle"
+    ? '<p class="guest-empty" role="status">Chargement de la liste…</p>'
+    : guestListLoadState === "error"
+      ? `<div class="guest-empty" role="alert">${escapeHTML(guestListLoadError)}<button type="button" class="guest-retry" data-retry-guests>Réessayer</button></div>`
+      : "";
   const rows = guests.length
     ? `<div class="guest-rows">${guests.map((guest) => {
         const initials = guest.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-        return `<div class="guest-row"><span class="guest-avatar" aria-hidden="true">${escapeHTML(initials)}</span><span class="guest-info"><strong>${escapeHTML(guest.name)}</strong><small>${escapeHTML(guest.phone)}</small></span><button class="guest-remove" type="button" data-remove-guest="${guest.id}" aria-label="Retirer ${escapeHTML(guest.name)}">×</button></div>`;
+        const contacts = [guest.phone ? `WhatsApp ${guest.phone}` : "", guest.email].filter(Boolean).join(" · ");
+        const sent = guest.statut_envoi === "envoye";
+        return `<div class="guest-row">
+          <span class="guest-avatar" aria-hidden="true">${escapeHTML(initials)}</span>
+          <span class="guest-info"><strong>${escapeHTML(guest.name)} · ${guest.places} place${guest.places === 1 ? "" : "s"}</strong><small>${escapeHTML(contacts)}</small></span>
+          <span class="guest-status ${sent ? "sent" : ""}">${sent ? "Envoyé" : "Non envoyé"}</span>
+          <button class="guest-remove" type="button" data-remove-guest="${escapeHTML(guest.id)}" aria-label="Retirer ${escapeHTML(guest.name)}">×</button>
+        </div>`;
       }).join("")}</div>`
-    : '<div class="guest-empty">Aucun invité pour le moment.</div>';
+    : guestListLoadState === "loaded" ? '<div class="guest-empty">Aucun invité pour le moment.</div>' : "";
   screenView.innerHTML = `<section class="guest-page">
       <div class="guest-toolbar"><button class="create-back" type="button" data-guests-back aria-label="Retour">‹</button><h1>Liste des invités</h1></div>
-      <div class="guest-tabs">
-        <button class="guest-tab active" type="button" data-guest-tab="manual">Ajouter manuellement</button>
-        <button class="guest-tab" type="button" data-guest-tab="import">Importer Excel</button>
+      <div class="guest-actions">
+        <button class="guest-add" type="button" data-add-guest>Ajouter manuellement</button>
+        <button class="guest-add guest-import" type="button" data-import-contacts>Importer les contacts</button>
       </div>
-      <button class="guest-add" type="button" data-add-guest>Ajouter un invité</button>
       ${guestFormOpen ? `<form class="guest-form" id="guest-form">
-        <input name="guestName" type="text" placeholder="Nom complet" aria-label="Nom de l’invité" required>
-        <div class="guest-phone-field">
-          <input name="guestPhone" type="tel" autocomplete="tel" placeholder="Téléphone (+243...)" aria-label="Téléphone de l’invité" required>
-          <button class="guest-contact-picker" type="button" data-pick-guest-contact aria-label="Choisir un contact dans le répertoire">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a3 3 0 1 0-2.7-4.3 5.4 5.4 0 0 1 0 5.6A3 3 0 0 0 16 10Zm-8 2c-3.1 0-7 1.6-7 4.2V20h14v-3.8C15 13.6 11.1 12 8 12Zm8 .2c-.5 0-1 .04-1.6.13 1.6.9 2.6 2.1 2.6 3.7V20h5v-2.5c0-2.7-3-4.3-6-4.3Z"/></svg>
-            <span>Contacts</span>
-          </button>
-        </div>
+        <label>Nom complet<input name="guestName" type="text" autocomplete="name" placeholder="Nom de l’invité" required></label>
+        <label>WhatsApp (facultatif)<input name="guestPhone" type="tel" autocomplete="tel" placeholder="+243..."></label>
+        <label>E-mail (facultatif)<input name="guestEmail" type="email" autocomplete="email" placeholder="nom@exemple.com"></label>
+        <label>Nombre de places<input name="guestPlaces" type="number" min="1" step="1" value="1" required></label>
+        <p class="guest-form-hint">Indiquez un numéro WhatsApp ou une adresse e-mail au minimum.</p>
         <div class="guest-form-actions"><button type="button" data-cancel-guest>Annuler</button><button type="submit">Ajouter</button></div>
       </form>` : ""}
+      ${statusText}
       <p class="guest-count">${guests.length} invité${guests.length === 1 ? "" : "s"}</p>
       ${rows}
-      <button class="guest-send" type="button" data-send-invites>Générer et envoyer</button>
+      <button class="guest-send" type="button" data-send-invites ${!guests.length || guestListLoadState !== "loaded" ? "disabled" : ""}>Générer et envoyer les PDF</button>
     </section>`;
+  if (guestListLoadState === "idle" || guestListEventId !== activeCreatedEventId) loadGuestListForActiveEvent();
 }
 
 function renderSendInvitations() {
   document.body.classList.add("in-screen");
   screenView.hidden = false;
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.getAttribute("href") === "organiser.html"));
+  const generated = invitationPdfFiles.size;
+  const progressText = invitationPdfProgress.error
+    ? `<p class="pdf-generation-error" role="alert">${escapeHTML(invitationPdfProgress.error)}</p>`
+    : invitationPdfGenerationInProgress
+      ? '<p class="pdf-generation-status" role="status" data-pdf-progress-label></p>'
+      : `<p class="pdf-generation-status" role="status">${generated ? `${generated} / ${guests.length} PDF prêts.` : "Générez les invitations personnalisées avant de les partager."}</p>`;
+  const rows = guests.map((guest) => {
+    const id = escapeHTML(guest.id);
+    const hasFile = invitationPdfFiles.has(String(guest.id));
+    const pending = guestSendPendingConfirmation.has(String(guest.id));
+    const sent = guest.statut_envoi === "envoye";
+    const contact = [guest.phone ? `WhatsApp ${guest.phone}` : "", guest.email].filter(Boolean).join(" · ");
+    return `<article class="send-guest-row">
+      <div class="send-guest-copy"><strong>${escapeHTML(guest.name)}</strong><small>${escapeHTML(contact || "Aucun moyen de contact")} · ${guest.places} place${guest.places === 1 ? "" : "s"}</small></div>
+      <span class="guest-status ${sent ? "sent" : ""}">${sent ? "Envoyé" : "Non envoyé"}</span>
+      <div class="send-guest-actions">
+        ${guest.phone ? `<button type="button" data-share-guest="whatsapp" data-guest-id="${id}" ${!hasFile ? "disabled" : ""}>WhatsApp</button>` : ""}
+        ${guest.email ? `<button type="button" data-share-guest="email" data-guest-id="${id}" ${!hasFile ? "disabled" : ""}>E-mail</button>` : ""}
+        ${pending && !sent ? `<button type="button" class="send-guest-confirm" data-confirm-guest-sent="${id}">Marquer envoyé</button>` : ""}
+      </div>
+    </article>`;
+  }).join("");
   screenView.innerHTML = `<section class="send-page">
-      <div class="send-toolbar"><button class="create-back" type="button" data-send-back aria-label="Retour">‹</button><h1>Envoi des invitations</h1></div>
+      <div class="send-toolbar"><button class="create-back" type="button" data-send-back aria-label="Retour" ${invitationPdfGenerationInProgress ? "disabled" : ""}>‹</button><h1>PDF et partage</h1></div>
       <div class="send-intro">
         <div class="send-check" aria-hidden="true">✉</div>
-        <h2>Choisissez vos canaux</h2>
-        <p>${guests.length} invité${guests.length === 1 ? "" : "s"} dans votre liste.</p>
+        <h2>Une invitation par invité</h2>
+        <p>${guests.length} invité${guests.length === 1 ? "" : "s"} · ${guests.reduce((total, guest) => total + guest.places, 0)} places</p>
       </div>
-      <div class="send-summary">
-        ${SEND_CHANNELS.map((channel) => {
-          const selected = selectedSendChannels.includes(channel.name);
-          return `<button class="send-channel" type="button" data-send-channel="${channel.name}" aria-pressed="${selected}">
-            <span class="send-channel-icon">${channel.icon}</span><span class="send-channel-label">${channel.name}</span>
-            <span class="send-channel-count">Sélectionner</span>
-            <span class="send-channel-check" aria-hidden="true">✓</span>
-          </button>`;
-        }).join("")}
-      </div>
-      <button class="send-action" type="button" data-send-invitations>Envoyer les invitations</button>
+      <button class="send-action" type="button" data-generate-invite-pdfs ${invitationPdfGenerationInProgress || !guests.length ? "disabled" : ""}>${generated ? "Régénérer les PDF" : "Générer les PDF"}</button>
+      <progress class="pdf-generation-progress" data-pdf-progress value="${invitationPdfProgress.current}" max="${invitationPdfProgress.total || guests.length}" aria-label="Progression de génération des PDF" aria-valuenow="${invitationPdfProgress.current}"></progress>
+      ${progressText}
+      <div class="send-guest-list">${rows || '<p class="guest-empty">Aucun invité à envoyer.</p>'}</div>
     </section>`;
 }
 
@@ -2916,10 +3652,60 @@ function mediaPublicUrl(path) {
   return result.data && result.data.publicUrl ? result.data.publicUrl : "";
 }
 
+async function prepareProfileAvatar(file) {
+  const extensionTypes = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+    avif: "image/avif", gif: "image/gif", heic: "image/heic", heif: "image/heif"
+  };
+  const extension = file.name.split(".").pop().toLowerCase();
+  const type = file.type || extensionTypes[extension] || "";
+  if (!ALLOWED_IMAGE_TYPES.has(type)) {
+    throw new Error("Choisissez une photo JPEG, PNG, WebP, AVIF, GIF ou HEIC.");
+  }
+  const source = file.type ? file : new File([file], file.name, { type });
+  let bitmap;
+  let objectUrl = "";
+  try {
+    if (typeof createImageBitmap === "function") {
+      bitmap = await createImageBitmap(source);
+    } else {
+      objectUrl = URL.createObjectURL(source);
+      bitmap = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("La photo n’a pas pu être lue."));
+        image.src = objectUrl;
+      });
+    }
+  } catch {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    validateImageFile(source);
+    return source;
+  }
+  try {
+    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && source.size <= MAX_MEDIA_BYTES) return source;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Cette photo n’a pas pu être optimisée. Essayez une autre image.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
+    if (!blob) throw new Error("Cette photo n’a pas pu être optimisée. Essayez une autre image.");
+    const optimized = new File([blob], `profile-${Date.now()}.jpg`, { type: "image/jpeg" });
+    validateImageFile(optimized);
+    return optimized;
+  } finally {
+    if (typeof bitmap.close === "function") bitmap.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function validateImageFile(file) {
   if (!file) return;
   if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-    throw new Error("Choisissez une image JPEG, PNG, WebP, AVIF ou GIF.");
+    throw new Error("Choisissez une image JPEG, PNG, WebP, AVIF, GIF ou HEIC.");
   }
   if (file.size > MAX_MEDIA_BYTES) {
     throw new Error("L’image ne doit pas dépasser 8 Mo.");
@@ -2939,7 +3725,10 @@ async function uploadMediaFile(file, userId, pathParts) {
     "image/heif": "heif"
   }[file.type];
   if (!extension) throw new Error("Format d’image non pris en charge.");
-  const path = [userId, ...pathParts, `${Date.now()}-${crypto.randomUUID()}.${extension}`].join("/");
+  const randomPart = typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join("");
+  const path = [userId, ...pathParts, `${Date.now()}-${randomPart}.${extension}`].join("/");
   const result = await checkoutClient().storage.from(MEDIA_BUCKET).upload(path, file, {
     cacheControl: "31536000",
     contentType: file.type,
@@ -3022,13 +3811,36 @@ function initializeAuthSession() {
     checkoutClient().auth.onAuthStateChange((event, session) => {
       hasAuthenticatedSession = Boolean(session);
       const nextUser = session ? session.user : null;
-      if ((currentAuthUser && currentAuthUser.id) !== (nextUser && nextUser.id)) {
+      const userChanged = (currentAuthUser && currentAuthUser.id) !== (nextUser && nextUser.id);
+      if (userChanged) {
         currentProfileData = null;
         profileLoadedForUser = null;
         profileLoadingForUser = null;
+        invitationTemplatesLoadSequence += 1;
+        invitationTemplates = [];
+        invitationTemplatesOwnerId = null;
+        invitationTemplatesAdmin = false;
+        invitationTemplatesLoadState = "idle";
+        invitationTemplatesLoadError = "";
+        guestListLoadSequence += 1;
+        guests = [];
+        guestListLoadState = "idle";
+        guestListLoadError = "";
+        guestListEventId = null;
+        invitationPdfFiles.clear();
+        guestSendPendingConfirmation.clear();
+        if (selectedInvitationTemplate && !selectedInvitationTemplate.public
+          && selectedInvitationTemplate.cree_par !== (nextUser && nextUser.id)) {
+          selectedInvitationTemplate = null;
+          invitationTemplateDraft = null;
+          invitePaletteChanged = false;
+        }
       }
       currentAuthUser = nextUser;
       const currentScreen = new URLSearchParams(location.search).get("screen");
+      if (currentScreen === "invite-design" && !selectedInvitationTemplate) renderInvitationTemplateGallery();
+      if (userChanged && currentScreen === "guest-list") renderGuestList();
+      if (userChanged && currentScreen === "send-invitations") navigateTo("guest-list");
       if (event === "PASSWORD_RECOVERY") {
         if (currentScreen === "auth-callback") navigateTo("password-update");
         return;
@@ -3363,6 +4175,10 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.closest("[data-go-home]")) { navigateTo(null); return; }
   if (ev.target.closest("[data-go-search]")) { navigateTo("search"); return; }
+  if (ev.target.closest("[data-retry-events]")) {
+    loadPublishedEvents();
+    return;
+  }
   if (ev.target.closest("[data-resend-confirmation]")) {
     await resendSignupConfirmation(ev.target.closest("[data-resend-confirmation]"));
     return;
@@ -3819,17 +4635,106 @@ document.addEventListener("click", async (ev) => {
     navigateTo("create-event");
     return;
   }
+  if (ev.target.closest("[data-template-gallery-back]")) {
+    createStep = 4;
+    navigateTo("create-event");
+    return;
+  }
+  if (ev.target.closest("[data-template-category]")) {
+    const category = ev.target.closest("[data-template-category]").dataset.templateCategory;
+    if (INVITATION_TEMPLATE_CATEGORIES.some((item) => item.value === category)) {
+      invitationTemplateCategory = category;
+      renderInvitationTemplateGallery();
+    }
+    return;
+  }
+  if (ev.target.closest("[data-template-retry]")) {
+    invitationTemplatesLoadState = "idle";
+    renderInvitationTemplateGallery();
+    return;
+  }
+  if (ev.target.closest("[data-create-blank-template]")) {
+    if (!invitationTemplatesOwnerId) {
+      toast("Connectez-vous pour créer un modèle.");
+      return;
+    }
+    createBlankInvitationTemplate();
+    return;
+  }
+  if (ev.target.closest("[data-use-template]")) {
+    const templateId = ev.target.closest("[data-use-template]").dataset.useTemplate;
+    const template = invitationTemplates.find((item) => item.id === templateId);
+    if (!template || (!template.public && template.cree_par !== invitationTemplatesOwnerId)) {
+      toast("Ce modèle n’est plus disponible.");
+      invitationTemplatesLoadState = "idle";
+      renderInvitationTemplateGallery();
+      return;
+    }
+    if (!template.elements.some((element) => element && element.type === "invite")) {
+      toast("Ce modèle ne contient pas de zone pour le nom des invités.");
+      return;
+    }
+    selectInvitationTemplate(template);
+    renderInviteDesign();
+    return;
+  }
+  if (ev.target.closest("[data-invite-templates]")) {
+    selectedInvitationTemplate = null;
+    invitationTemplateDraft = null;
+    invitePaletteChanged = false;
+    renderInvitationTemplateGallery();
+    return;
+  }
+  if (ev.target.closest("[data-template-undo]")) {
+    if (invitationUndoStack.length) {
+      invitationRedoStack.push(captureInvitationEditorState());
+      restoreInvitationEditorState(invitationUndoStack.pop());
+    }
+    return;
+  }
+  if (ev.target.closest("[data-template-redo]")) {
+    if (invitationRedoStack.length) {
+      invitationUndoStack.push(captureInvitationEditorState());
+      restoreInvitationEditorState(invitationRedoStack.pop());
+    }
+    return;
+  }
+  const removeTemplateElement = ev.target.closest("[data-remove-template-element]");
+  if (removeTemplateElement) {
+    const index = Number(removeTemplateElement.dataset.removeTemplateElement);
+    const element = invitationTemplateDraft.elements[index];
+    if (element && element.type === "invite"
+      && invitationTemplateDraft.elements.filter((item) => item && item.type === "invite").length <= 1) {
+      toast("Gardez au moins une zone pour le nom des invités.");
+      return;
+    }
+    recordInvitationEditorChange();
+    invitationTemplateDraft.elements.splice(index, 1);
+    renderInviteDesign();
+    return;
+  }
+  if (ev.target.closest("[data-remove-template-background]")) {
+    recordInvitationEditorChange();
+    invitationTemplateDraft.image_fond = "";
+    renderInviteDesign();
+    return;
+  }
   if (ev.target.closest("[data-invite-color]")) {
     invitePalette = ev.target.closest("[data-invite-color]").dataset.inviteColor;
-    const palette = INVITE_PALETTES[invitePalette];
-    const card = $("#invite-card");
-    card.style.setProperty("--invite-a", palette[0]);
-    card.style.setProperty("--invite-b", palette[1]);
-    document.querySelectorAll("[data-invite-color]").forEach((button) => {
-      const selected = button.dataset.inviteColor === invitePalette;
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
+    const colors = INVITE_PALETTES[invitePalette];
+    if (!colors) return;
+    recordInvitationEditorChange();
+    invitePaletteChanged = true;
+    invitationTemplateDraft.fond = colors[1];
+    invitationTemplateDraft.couleur = colors[0];
+    invitationTemplateDraft.elements = invitationTemplateDraft.elements.map((element) => {
+      if (!element || typeof element !== "object") return element;
+      if ((element.type === "texte" || element.type === "invite") && element.id !== "titre") {
+        return { ...element, couleur: colors[0] };
+      }
+      return element;
     });
+    renderInviteDesign();
     return;
   }
   if (ev.target.closest("[data-invite-save]")) {
@@ -3854,43 +4759,71 @@ document.addEventListener("click", async (ev) => {
     navigateTo("invite-design");
     return;
   }
-  if (ev.target.closest("[data-guest-tab=\"manual\"]")) {
-    guestFormOpen = true;
-    renderGuestList();
-    return;
-  }
-  if (ev.target.closest("[data-guest-tab=\"import\"]")) {
-    toast("Import Excel indisponible. Ajoutez les invités manuellement.");
-    return;
-  }
   if (ev.target.closest("[data-add-guest]")) {
     guestFormOpen = !guestFormOpen;
     renderGuestList();
     return;
   }
-  if (ev.target.closest("[data-pick-guest-contact]")) {
+  if (ev.target.closest("[data-import-contacts]")) {
     const contactPicker = navigator.contacts;
     if (!contactPicker || typeof contactPicker.select !== "function") {
       toast("La sélection de contacts n’est pas prise en charge par ce navigateur.");
       return;
     }
+    const importButton = ev.target.closest("[data-import-contacts]");
+    importButton.disabled = true;
     try {
-      const [contact] = await contactPicker.select(["name", "tel"], { multiple: false });
-      if (!contact) return;
-      const phone = Array.isArray(contact.tel) ? contact.tel[0] : contact.tel;
-      if (typeof phone !== "string" || !phone.trim()) {
-        toast("Ce contact ne contient aucun numéro de téléphone.");
+      const contacts = await contactPicker.select(["name", "tel", "email"], { multiple: true });
+      if (!contacts || !contacts.length) return;
+      if (typeof activeCreatedEventId !== "string" || !activeCreatedEventId) {
+        throw new Error("Enregistrez d’abord l’événement pour importer des invités.");
+      }
+      const firstValue = (value) => Array.isArray(value) ? value[0] : value;
+      const existing = new Set(guests.flatMap((guest) => [
+        guest.phone ? `tel:${guest.phone.replace(/\D/g, "")}` : "",
+        guest.email ? `email:${guest.email.toLowerCase()}` : ""
+      ]).filter(Boolean));
+      const additions = [];
+      contacts.forEach((contact) => {
+        const name = firstValue(contact.name);
+        const phone = firstValue(contact.tel);
+        const email = firstValue(contact.email);
+        const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
+        const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+        if (typeof name !== "string" || !name.trim() || (!normalizedPhone && !normalizedEmail)) return;
+        const keys = [
+          normalizedPhone ? `tel:${normalizedPhone.replace(/\D/g, "")}` : "",
+          normalizedEmail ? `email:${normalizedEmail}` : ""
+        ].filter(Boolean);
+        if (keys.some((key) => existing.has(key))) return;
+        keys.forEach((key) => existing.add(key));
+        additions.push({
+          evenement_id: activeCreatedEventId,
+          nom: name.trim(),
+          whatsapp: normalizedPhone || null,
+          email: normalizedEmail || null,
+          places: 1
+        });
+      });
+      if (!additions.length) {
+        toast("Aucun nouveau contact avec un nom et un moyen de contact n’a été sélectionné.");
         return;
       }
-      const phoneInput = screenView.querySelector('[name="guestPhone"]');
-      const nameInput = screenView.querySelector('[name="guestName"]');
-      if (!phoneInput || !nameInput) return;
-      phoneInput.value = phone.trim();
-      const name = Array.isArray(contact.name) ? contact.name[0] : contact.name;
-      if (typeof name === "string" && !nameInput.value.trim()) nameInput.value = name.trim();
-      toast("Contact sélectionné.");
+      const result = await checkoutClient().from("invites_liste").insert(additions)
+        .select("id,evenement_id,nom,whatsapp,email,places,statut_envoi,created_at");
+      if (result.error) throw result.error;
+      if (!Array.isArray(result.data) || result.data.length !== additions.length) {
+        throw new Error("Tous les contacts sélectionnés n’ont pas été enregistrés.");
+      }
+      guests = [...guests, ...result.data.map(normalizeInvitationGuest)];
+      invitationPdfFiles.clear();
+      guestSendPendingConfirmation.clear();
+      renderGuestList();
+      toast(`${result.data.length} contact${result.data.length === 1 ? "" : "s"} ajouté${result.data.length === 1 ? "" : "s"}.`);
     } catch (error) {
-      if (!error || error.name !== "AbortError") toast("Impossible d’accéder au répertoire. Vérifiez l’autorisation du navigateur.");
+      if (!error || error.name !== "AbortError") toast(error.message || "Impossible d’importer les contacts.");
+    } finally {
+      if (importButton.isConnected) importButton.disabled = false;
     }
     return;
   }
@@ -3901,9 +4834,24 @@ document.addEventListener("click", async (ev) => {
   }
   const removeGuest = ev.target.closest("[data-remove-guest]");
   if (removeGuest) {
-    guests = guests.filter((guest) => guest.id !== Number(removeGuest.dataset.removeGuest));
-    renderGuestList();
-    toast("Invité retiré de la liste.");
+    removeGuest.disabled = true;
+    try {
+      const result = await checkoutClient().from("invites_liste").delete()
+        .eq("id", removeGuest.dataset.removeGuest)
+        .eq("evenement_id", activeCreatedEventId)
+        .select("id")
+        .maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Cet invité n’a pas pu être retiré.");
+      guests = guests.filter((guest) => String(guest.id) !== removeGuest.dataset.removeGuest);
+      invitationPdfFiles.clear();
+      guestSendPendingConfirmation.clear();
+      renderGuestList();
+      toast("Invité retiré de la liste.");
+    } catch (error) {
+      removeGuest.disabled = false;
+      toast(error.message || "Impossible de retirer cet invité.");
+    }
     return;
   }
   if (ev.target.closest("[data-send-invites]")) {
@@ -3914,20 +4862,42 @@ document.addEventListener("click", async (ev) => {
     navigateTo("guest-list");
     return;
   }
-  if (ev.target.closest("[data-send-channel]")) {
-    const channel = ev.target.closest("[data-send-channel]").dataset.sendChannel;
-    selectedSendChannels = selectedSendChannels.includes(channel)
-      ? selectedSendChannels.filter((item) => item !== channel)
-      : [...selectedSendChannels, channel];
-    renderSendInvitations();
+  if (ev.target.closest("[data-retry-guests]")) {
+    guestListLoadState = "idle";
+    renderGuestList();
     return;
   }
-  if (ev.target.closest("[data-send-invitations]")) {
-    if (!selectedSendChannels.length) {
-      toast("Sélectionnez au moins un canal d’envoi.");
-      return;
+  if (ev.target.closest("[data-generate-invite-pdfs]")) {
+    try {
+      await generateGuestInvitationPdfs();
+    } catch (error) {
+      toast(error.message || "Impossible de générer les invitations.");
     }
-    toast("L'envoi des invitations n'est pas disponible pour le moment.");
+    return;
+  }
+  const shareGuestButton = ev.target.closest("[data-share-guest]");
+  if (shareGuestButton) {
+    shareGuestButton.disabled = true;
+    try {
+      await shareGuestInvitation(shareGuestButton.dataset.guestId, shareGuestButton.dataset.shareGuest);
+    } catch (error) {
+      if (!error || error.name !== "AbortError") toast(error.message || "Impossible de partager ce PDF.");
+      if (shareGuestButton.isConnected) shareGuestButton.disabled = false;
+    }
+    return;
+  }
+  const confirmGuestSent = ev.target.closest("[data-confirm-guest-sent]");
+  if (confirmGuestSent) {
+    confirmGuestSent.disabled = true;
+    try {
+      await updateGuestSendStatus(confirmGuestSent.dataset.confirmGuestSent);
+      guestSendPendingConfirmation.delete(confirmGuestSent.dataset.confirmGuestSent);
+      renderSendInvitations();
+      toast("Statut d’envoi mis à jour.");
+    } catch (error) {
+      confirmGuestSent.disabled = false;
+      toast(error.message || "Impossible de mettre à jour le statut.");
+    }
     return;
   }
   if (ev.target.closest("[data-tracking-back]")) {
@@ -4134,7 +5104,17 @@ document.addEventListener("click", async (ev) => {
     URL.revokeObjectURL(url);
     return;
   }
-  if (ev.target.closest("[data-share]")) { toast("Le partage n'est pas disponible pour le moment."); }
+  if (ev.target.closest("[data-share]")) {
+    const eventId = new URLSearchParams(location.search).get("id");
+    const event = EV.find((item) => String(item.id) === String(eventId));
+    if (!event) return;
+    try {
+      const url = `${location.origin}${location.pathname}?screen=event&id=${encodeURIComponent(event.id)}`;
+      await shareContent(`Événement - ${event.t}`, `${event.t}\n${event.d} · ${event.l}`, url, "Lien de l’événement copié.");
+    } catch (error) {
+      if (error.name !== "AbortError") toast(error.message || "Impossible de partager l’événement.");
+    }
+  }
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -4145,7 +5125,12 @@ document.addEventListener("keydown", (ev) => {
   navigateTo("ticket-detail", ticket.dataset.ticketDetail);
 });
 
-document.addEventListener("submit", (ev) => {
+document.addEventListener("submit", async (ev) => {
+  if (ev.target.matches("[data-template-save-form]")) {
+    ev.preventDefault();
+    await saveInvitationTemplate(ev.target);
+    return;
+  }
   if (ev.target.matches("[data-admin-payout-form]")) {
     ev.preventDefault();
     submitAdminPayoutForm(ev.target);
@@ -4200,37 +5185,94 @@ document.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const name = ev.target.elements.namedItem("guestName").value.trim();
     const phone = ev.target.elements.namedItem("guestPhone").value.trim();
-    if (!name || !phone) {
-      toast("Indiquez le nom et le téléphone de l’invité.");
+    const email = ev.target.elements.namedItem("guestEmail").value.trim().toLowerCase();
+    const places = Number(ev.target.elements.namedItem("guestPlaces").value);
+    if (!name || (!phone && !email) || !Number.isInteger(places) || places < 1) {
+      toast("Indiquez un nom, un contact WhatsApp ou e-mail et un nombre de places valide.");
       return;
     }
-    guests.push({ id: nextGuestId++, name, phone });
-    guestFormOpen = false;
-    renderGuestList();
-    toast("Invité ajouté à la liste.");
+    const submitButton = ev.target.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      if (typeof activeCreatedEventId !== "string" || !activeCreatedEventId) {
+        throw new Error("Enregistrez d’abord l’événement pour ajouter des invités.");
+      }
+      const result = await checkoutClient().from("invites_liste").insert({
+        evenement_id: activeCreatedEventId,
+        nom: name,
+        whatsapp: phone || null,
+        email: email || null,
+        places
+      }).select("id,evenement_id,nom,whatsapp,email,places,statut_envoi,created_at").single();
+      if (result.error) throw result.error;
+      if (!result.data || !result.data.id) throw new Error("L’invité a été enregistré sans identifiant valide.");
+      guests = [...guests, normalizeInvitationGuest(result.data)];
+      invitationPdfFiles.clear();
+      guestSendPendingConfirmation.clear();
+      guestFormOpen = false;
+      renderGuestList();
+      toast("Invité ajouté à la liste.");
+    } catch (error) {
+      submitButton.disabled = false;
+      toast(error.message || "Impossible d’ajouter cet invité.");
+    }
   }
 });
 document.addEventListener("input", (ev) => {
+  updateInvitationTemplateField(ev.target);
   if (ev.target.id === "payment-phone") checkoutState.phone = ev.target.value;
   if (ev.target.id === "search-query") {
     searchText = ev.target.value;
     renderSearchResults();
   }
-  if (ev.target.dataset.eventField) eventDraft[ev.target.dataset.eventField] = ev.target.value;
+  if (ev.target.dataset.eventField) {
+    const field = ev.target.dataset.eventField;
+    if (eventDraft[field] !== ev.target.value) invalidateInvitationPdfFiles();
+    eventDraft[field] = ev.target.value;
+  }
   if (ev.target.dataset.ticketField) {
     const category = eventDraft.ticketCategories[Number(ev.target.dataset.ticketCategory)];
     if (category) category[ev.target.dataset.ticketField] = ev.target.value;
   }
   if (ev.target.dataset.inviteField === "names") {
     inviteNames = ev.target.value;
-    $("[data-preview-names]").textContent = inviteNames || "Vos noms";
+    const previewNames = $("[data-preview-names]");
+    if (previewNames) previewNames.textContent = inviteNames || "Vos noms";
   }
   if (ev.target.dataset.inviteField === "message") {
     inviteMessage = ev.target.value;
-    $("[data-preview-message]").textContent = inviteMessage;
+    document.querySelectorAll("[data-preview-message]").forEach((preview) => {
+      preview.textContent = inviteMessage;
+    });
   }
 });
 document.addEventListener("change", async (ev) => {
+  updateInvitationTemplateField(ev.target);
+  if (ev.target.matches("[data-template-background-image], [data-template-image-index]")) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    ev.target.disabled = true;
+    try {
+      const path = await uploadInvitationTemplateImage(file);
+      recordInvitationEditorChange();
+      if (ev.target.matches("[data-template-background-image]")) {
+        invitationTemplateDraft.image_fond = path;
+      } else {
+        const element = invitationTemplateDraft.elements[Number(ev.target.dataset.templateImageIndex)];
+        if (!element || element.type !== "image") throw new Error("Cet élément image n’existe plus.");
+        element.src = path;
+      }
+      renderInviteDesign();
+      toast("Image du modèle mise à jour.");
+    } catch (error) {
+      if (ev.target.isConnected) {
+        ev.target.value = "";
+        ev.target.disabled = false;
+      }
+      toast(error.message || "Impossible de charger l’image du modèle.");
+    }
+    return;
+  }
   if (ev.target.matches("[data-media-upload]")) {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
@@ -4250,7 +5292,6 @@ document.addEventListener("change", async (ev) => {
     if (!file) return;
     ev.target.disabled = true;
     try {
-      validateImageFile(file);
       await saveProfileAvatar(file);
       renderProfileContent(currentAuthUser, currentProfileData);
       toast("Photo de profil mise à jour.");
